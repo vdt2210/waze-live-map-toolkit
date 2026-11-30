@@ -13,7 +13,7 @@ function events() {
     emit(name) { for (const entry of [...listeners]) if (entry.name === name) entry.callback.call(entry.scope, {}); },
   };
 }
-async function setup(withRoute = true) {
+async function setup(withRoute = true, withTooltip = true) {
   const dom = new JSDOM(`<html lang="en"><head></head><body><div id="map">
     <div class="wz-map-control-container"><div><button class="wz-control-button" data-event-action="geolocation_request"><i class="w-icon-recenter"></i></button></div></div>
     <div class="wz-map-ol-zoom-control"><a class="wz-map-ol-zoom-in"></a><a class="wz-map-ol-zoom-out"></a></div>
@@ -61,6 +61,7 @@ async function setup(withRoute = true) {
   const root = { memoizedProps: { value: map }, dependencies: { firstContext: { memoizedValue: store } } };
   data.attach(map, root);
   const recenter = document.querySelector('.wz-control-button');
+  if (!withTooltip) recenter.__reactFiber$test.return.type = null;
   recenter.__reactFiber$test.return.return = root;
   const routes = [];
   function attachRoute() {
@@ -238,5 +239,49 @@ async function setup(withRoute = true) {
     assert.equal(t.button().getAttribute('aria-label'), 'Refresh map');
     assert.equal(t.data.http.interceptors.response.handlers.size, 0);
   } finally { t.close(); }
-  console.log('PASS: parallel tiles/GeoRSS/routes, native cache-key scope, partial failures, completion gating, viewport/selection preservation, duplicate guards, navigation races and cleanup.');
+  t = await setup(false, false);
+  try {
+    assert.equal(t.state().runtime, null, 'native tooltip component is unavailable');
+    assert.equal(t.button().getAttribute('aria-disabled'), 'false');
+    t.button().click();
+    await t.settle();
+    assert.equal(t.data.requests.length, 1, 'GeoRSS refresh must not depend on tooltip discovery');
+    t.data.requests[0].complete();
+    t.layer.events.emit('loadend');
+    await t.settle();
+    assert.equal(t.state().parts.data, 'ok');
+    assert.equal(t.state().parts.tiles, 'ok');
+    assert.equal(t.state().busy, false);
+    assert.equal(t.warnings.length, 0);
+  } finally { t.close(); }
+
+  t = await setup();
+  try {
+    const button = t.button();
+    const recenter = t.document.querySelector('[data-event-action="geolocation_request"]');
+    const fiber = recenter.__reactFiber$test;
+    button.click();
+    await t.settle();
+    const run = t.state().run;
+    const request = t.data.requests.at(-1);
+    assert.notEqual(t.map.zoomToExtent, t.fit, 'route refresh installs its temporary fit guard');
+    delete recenter.__reactFiber$test;
+    t.window.dispatchEvent(new t.window.Event('pageshow'));
+    await t.settle();
+    assert.equal(t.button(), button, 'active refresh cancellation preserves the visible button');
+    assert.equal(button.getAttribute('aria-disabled'), 'true');
+    assert.equal(run.controller.signal.aborted, true);
+    assert.equal(request.config.signal.aborted, true);
+    assert.equal(t.map.zoomToExtent, t.fit, 'disconnect restores the original map fit method');
+    assert.equal(t.data.http.interceptors.response.handlers.size, 0);
+    recenter.__reactFiber$test = fiber;
+    t.window.dispatchEvent(new t.window.Event('pageshow'));
+    await t.settle();
+    assert.equal(t.button(), button);
+    assert.equal(t.state().map, t.map);
+    assert.equal(t.state().busy, false);
+    assert.equal(t.map.zoomToExtent, t.fit);
+    assert.equal(t.warnings.length, 0, 'intentional cancellation must not report failed refreshes');
+  } finally { t.close(); }
+  console.log('PASS: parallel tiles/GeoRSS/routes, tooltip-independent refresh, map reconnect cancellation, native cache-key scope, partial failures, completion gating, viewport/selection preservation, duplicate guards, navigation races and cleanup.');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

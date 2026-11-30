@@ -84,8 +84,96 @@ const value = () => document.getElementById('waze-map-zoom-value');
 const signal = () => window.dispatchEvent(new window.Event('pageshow'));
 
 (async () => {
+  // Native controls can commit before their map context and runtime are ready.
+  // These assignments deliberately produce no DOM mutations or navigation events.
+  const chunks = window.webpackChunklivemap;
+  provider.memoizedProps.value = null;
+  delete window.webpackChunklivemap;
+  layer.loading = true;
+  layer.numLoadingTiles = 3;
   window.eval(source);
   await settle();
+  const retries = () => [...timers.entries()].filter(([, timer]) => timer.delay === 100);
+  const fireRetry = () => {
+    assert.equal(retries().length, 1, 'only one readiness retry may be pending');
+    const [id, timer] = retries()[0];
+    timers.delete(id);
+    timer.callback();
+  };
+  const pendingRefresh = refresh();
+  const pendingValue = value();
+  const pendingZoomText = pendingValue?.firstElementChild;
+  assert.ok(pendingRefresh, 'refresh UI mounts before map context/runtime exist');
+  assert.ok(pendingRefresh.querySelector('.w-icon-refresh'));
+  assert.equal(pendingRefresh.getAttribute('aria-disabled'), 'true');
+  assert.equal(pendingValue.textContent, '--');
+  pendingRefresh.click();
+  assert.equal(redraws.length, 0, 'pending refresh must not access the map');
+  assert.equal(ol.events.listeners.length, 0);
+  assert.equal(layer.events.listeners.length, 0);
+  assert.equal(map.maxZoomLevel, 17, 'showing UI alone does not alter map configuration');
+  assert.equal(retries().length, 1);
+  // Even repeated mount signals must not extend a failed startup forever.
+  for (let attempt = 0; attempt < 150; attempt++) {
+    document.querySelector('.wz-custom-controls-wrapper').append(document.createTextNode(''));
+    await Promise.resolve();
+    frames.splice(0).forEach((callback) => callback());
+    fireRetry();
+    frames.splice(0).forEach((callback) => callback());
+  }
+  assert.equal(timers.size, 0, 'give up after 15 seconds of readiness retries');
+  assert.equal(refresh(), pendingRefresh, 'retry exhaustion must leave the UI mounted');
+  assert.equal(value(), pendingValue);
+  assert.equal(value().textContent, '--');
+  signal();
+  await settle();
+  assert.equal(retries().length, 1, 'a new page lifecycle starts a fresh retry budget');
+  const now = window.performance.now.bind(window.performance);
+  const afterDeadline = now() + 16000;
+  window.performance.now = () => afterDeadline;
+  fireRetry();
+  await settle();
+  assert.equal(timers.size, 0, 'a throttled timer must respect the wall-clock deadline');
+  window.performance.now = now;
+  signal();
+  await settle();
+
+  provider.memoizedProps.value = map;
+  layer.resolutions = [];
+  fireRetry();
+  await settle();
+  assert.equal(refresh(), pendingRefresh, 'keep UI while waiting for usable layer resolutions');
+  assert.equal(refresh().getAttribute('aria-disabled'), 'true');
+  assert.equal(value().textContent, '--');
+  layer.resolutions = resolutions;
+  fireRetry();
+  await settle();
+  assert.equal(refresh(), pendingRefresh);
+  assert.equal(value(), pendingValue);
+  assert.equal(value().textContent, '17', 'map data does not wait for the tooltip runtime');
+  assert.equal(refresh().getAttribute('aria-disabled'), 'false');
+  assert.equal(ol.events.listeners.length, 1);
+  assert.equal(layer.events.listeners.length, 2);
+  refresh().focus();
+  assert.equal(document.activeElement, pendingRefresh);
+  const staleRetry = retries()[0][1].callback;
+  window.webpackChunklivemap = chunks;
+  fireRetry();
+  await settle();
+  assert.ok(refresh(), 'mount without another DOM or navigation signal');
+  assert.equal(refresh(), pendingRefresh, 'tooltip upgrade preserves the existing button');
+  assert.equal(value(), pendingValue, 'tooltip upgrade preserves the existing zoom output');
+  assert.ok(value().contains(pendingZoomText), 'tooltip upgrade preserves the zoom text node');
+  assert.equal(document.activeElement, pendingRefresh, 'tooltip upgrade preserves keyboard focus');
+  assert.equal(value().textContent, '17');
+  assert.equal(layer.loading, true, 'mount before tile loading completes');
+  assert.equal(layer.numLoadingTiles, 3);
+  assert.equal(timers.size, 0, 'successful mount cancels startup retries');
+  staleRetry();
+  await settle();
+  assert.equal(timers.size, 0, 'ignore obsolete callbacks after a successful mount');
+  layer.loading = false;
+  layer.numLoadingTiles = 0;
   assert.equal(document.querySelector('.wm-routing__title'), null, 'map controls work without a route panel');
   assert.equal(value().textContent, '17');
   assert.equal(value().previousElementSibling.className, 'wz-map-ol-zoom-in');
@@ -237,26 +325,50 @@ const signal = () => window.dispatchEvent(new window.Event('pageshow'));
   assert.equal(value().textContent, '3');
   assert.equal(refresh(), firstButton);
 
-  // A missing bridge releases listeners, portals, timers and our zoom configuration.
+  // A missing bridge releases map resources but leaves the same UI awaiting recovery.
   refresh().click();
+  const currentFiber = recenter.__reactFiber$test;
   delete recenter.__reactFiber$test;
   zoom = 19;
   signal();
   await settle();
-  assert.equal(refresh(), null);
-  assert.equal(value(), null);
+  assert.equal(refresh(), firstButton);
+  assert.equal(value(), originalValue);
+  assert.equal(refresh().getAttribute('aria-disabled'), 'true');
+  assert.equal(value().textContent, '--', 'do not leave a stale zoom value after map loss');
+  refresh().click();
+  assert.equal([...timers.values()].filter((timer) => timer.delay === 15000).length, 0);
   assert.equal(ol.events.listeners.length, 0);
   assert.equal(layer.events.listeners.length, 0);
   assert.equal(layer.resolutions, resolutions);
   assert.equal(layer.numZoomLevels, 18);
   assert.equal(map.maxZoomLevel, 17);
   assert.equal(zoom, 17, 'restore a valid zoom when the bridge disappears');
+  assert.equal([...timers.values()].filter((timer) => timer.delay === 15000).length, 0,
+    'bridge loss releases refresh timeouts');
+  assert.equal(retries().length, 1, 'bridge loss starts a bounded recovery retry');
+  window.dispatchEvent(new window.Event('pagehide'));
+  assert.equal(timers.size, 0, 'leaving the page cancels readiness retries');
+  // A mount queued before pagehide must not restart retries after leaving.
+  document.querySelector('.wz-custom-controls-wrapper').append(document.createTextNode(''));
+  await settle();
   assert.equal(timers.size, 0);
+  signal();
+  await settle();
+  assert.equal(retries().length, 1);
   assert.equal(document.querySelector('.waze-tooltip'), null);
-  assert.equal(resizeObservers[0].element, null);
-  assert.equal(desktop.hasAttribute('data-wlmrt-map-controls'), false);
-  assert.equal(desktop.style.getPropertyValue('--wlmrt-controls-bottom'), '');
-  assert.equal(desktop.style.getPropertyValue('--wlmrt-zoom-extra-height'), '');
+  assert.equal(resizeObservers[0].element, originalValue, 'layout stays active for pending UI');
+  assert.equal(desktop.hasAttribute('data-wlmrt-map-controls'), true);
+  recenter.__reactFiber$test = currentFiber;
+  fireRetry();
+  await settle();
+  assert.equal(refresh(), firstButton, 'map recovery reuses the pending refresh button');
+  assert.equal(value(), originalValue);
+  assert.equal(value().textContent, '17');
+  assert.equal(refresh().getAttribute('aria-disabled'), 'false');
+  assert.equal(ol.events.listeners.length, 1);
+  assert.equal(layer.events.listeners.length, 2);
+  assert.equal(timers.size, 0);
 
   // Native controls can be replaced without duplicating our controls or events.
   document.getElementById('map').innerHTML = controls;
@@ -270,6 +382,28 @@ const signal = () => window.dispatchEvent(new window.Event('pageshow'));
   await settle();
   assert.equal(ol.events.listeners.length, 0);
   assert.equal(layer.events.listeners.length, 0);
+  assert.equal(timers.size, 0, 'detached native controls leave no startup timer');
+  assert.equal(desktop.hasAttribute('data-wlmrt-map-controls'), false);
+  assert.equal(resizeObservers[0].element, null);
+
+  // Removing a pending shell must also release its retry and layout observer.
+  const pendingMap = document.createElement('div');
+  pendingMap.id = 'map';
+  pendingMap.innerHTML = controls;
+  document.body.append(pendingMap);
+  signal();
+  await settle();
+  assert.ok(refresh());
+  assert.equal(value().textContent, '--');
+  assert.equal(refresh().getAttribute('aria-disabled'), 'true');
+  assert.equal(retries().length, 1);
+  const lastObserver = resizeObservers.at(-1);
+  pendingMap.remove();
+  await settle();
+  assert.equal(refresh(), null);
+  assert.equal(value(), null);
+  assert.equal(timers.size, 0);
+  assert.equal(lastObserver.element, null);
   assert.equal(warnings.length, 2, 'only the intentionally timed-out and failed tile refreshes should warn');
   console.log('PASS: map-only native controls, zoom 19 and event updates, forced tile refresh, busy/retry, keyboard tooltip, translations, committed map context and lifecycle cleanup.');
 })().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => window.close());

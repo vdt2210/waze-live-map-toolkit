@@ -261,6 +261,6 @@ function setup(initialURL, translations) {
   assert.equal(refresh.requests.length, 1, 'ordinary selection still skips unchanged routes');
   const vehicleMount = source.slice(source.indexOf('  function mountVehicles('), source.indexOf('  // Waze mounts and replaces'));
   assert.ok(!/button\.disabled|aria-busy|cursor:\s*wait|let busy/.test(vehicleMount));
-  assert.match(source, /@version\s+1\.2\.2\s/);
-  console.log('PASS: avoid options, preserved unknown flags, translation priority/fallback, rapid switches, cancellations, stale polls, retries, URL preservation, enabled vehicle buttons, refresh, slow success, native errors, navigation, version 1.2.2.');
+  assert.match(source, /@version\s+1\.3\.0\s/);
+  console.log('PASS: avoid options, preserved unknown flags, translation priority/fallback, rapid switches, cancellations, stale polls, retries, URL preservation, enabled vehicle buttons, refresh, slow success, native errors, navigation, version 1.3.0.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

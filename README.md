@@ -1,6 +1,6 @@
-# Waze Live Map Route Toolkit
+# Waze Live Map Toolkit
 
-Choose **Car**, **Motorcycle**, or **Taxi** routes and adjust route preferences directly on Waze Live Map.
+Refresh the map and live traffic, zoom up to level 19, and choose **Car**, **Motorcycle**, or **Taxi** routes with custom route preferences directly on Waze Live Map.
 
 > An unofficial community project, not affiliated with or endorsed by Google or Waze.
 
@@ -12,6 +12,7 @@ Choose **Car**, **Motorcycle**, or **Taxi** routes and adjust route preferences 
 - Route option alert badges.
 - Waze-styled vehicle buttons with native tooltips, plus Clear all / exit directions.
 - Zoom up to level 19, with the current level between the zoom buttons and current/maximum levels in its tooltip.
+- On page entry, saved map zoom outside Waze's native 3–17 range is moved to the nearest limit, preserving the saved coordinates. Zoom up to 19 remains available after startup.
 - Refresh map tiles and live traffic data, plus the active route, using the button above Show my location.
 - Supported languages: **VN | EN**.
 

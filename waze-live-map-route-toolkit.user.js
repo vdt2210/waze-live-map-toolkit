@@ -1,18 +1,53 @@
 // ==UserScript==
-// @name           Waze Live Map Route Toolkit
+// @name           Waze Live Map Toolkit
 // @namespace      https://greasyfork.org/en/users/1603731-vdt2210
-// @version        1.2.2
+// @version        1.3.0
 // @author         vdt2210
-// @description    Select a vehicle and avoid tolls, ferries, freeways, difficult turns, or unpaved roads on Waze Map.
-// @description:vi Chọn phương tiện và tùy chọn tránh thu phí, phà, cao tốc, rẽ khó, đường chưa trải nhựa trên Waze Map.
+// @description    Refresh the map and live traffic, zoom to level 19, and customize vehicle and route preferences on Waze Live Map.
+// @description:vi Làm mới bản đồ và giao thông, thu phóng đến mức 19, tùy chỉnh phương tiện và tuyến đường trên Waze Live Map.
 // @include        /^https:\/\/(www|beta)\.waze\.com\/.*live-map.*$/
 // @license         MIT
 // @grant          none
 // @noframes
+// @run-at         document-start
 // ==/UserScript==
 
 (() => {
   'use strict';
+
+  // Waze restores this before creating its map (native zoom range: 3–17).
+  // Normalize only on page entry; extended zoom remains available afterwards.
+  try {
+    const key = 'livemapMapPosition';
+    const saved = window.localStorage.getItem(key);
+    if (saved) {
+      const position = JSON.parse(saved);
+      if (
+        position &&
+        !Array.isArray(position) &&
+        Number.isFinite(position.lat) &&
+        Number.isFinite(position.lon) &&
+        Number.isFinite(position.zoom)
+      ) {
+        const zoom = Math.max(3, Math.min(17, position.zoom));
+        if (zoom !== position.zoom) {
+          window.localStorage.setItem(key, JSON.stringify({ ...position, zoom }));
+        }
+      }
+    }
+  } catch {
+    // Invalid or inaccessible storage must not prevent the toolkit from loading.
+  }
+})();
+
+(function initializeToolkit() {
+  'use strict';
+
+  // Storage normalization runs early; UI integration needs a parsed document.
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initializeToolkit, { once: true });
+    return;
+  }
 
   const I18N = {
     en: {
@@ -114,7 +149,7 @@
       locale = data.locale || document.documentElement.lang || 'en';
     } catch (error) {
       liveTranslations = {};
-      console.warn('[Waze Live Map Route Toolkit] Cannot read translations', error);
+      console.warn('[Waze Live Map Toolkit] Cannot read translations', error);
     }
   }
   readTranslations();
@@ -171,7 +206,7 @@
       try {
         if (typeof cancel === 'function') cancel();
       } catch (error) {
-        console.warn('[Waze Live Map Route Toolkit] Cannot cancel route request', error);
+        console.warn('[Waze Live Map Toolkit] Cannot cancel route request', error);
       }
       // Waze owns endpoint, URL, marker and route updates through its controls.
       for (const endpoint of ['origin', 'destination']) {
@@ -188,7 +223,7 @@
       }
       document.querySelector('.wz-search-container.is-destination .wm-search__input')?.blur();
     } catch (error) {
-      console.warn('[Waze Live Map Route Toolkit] Cannot clear directions', error);
+      console.warn('[Waze Live Map Toolkit] Cannot clear directions', error);
     } finally {
       clearingRoute = false;
       scheduleMount();
@@ -388,7 +423,7 @@
       failed = true;
       // Keep the chosen URL on request errors so clicking the same icon retries.
       if (!started) history.replaceState(history.state, '', oldURL);
-      console.warn('[Waze Live Map Route Toolkit]', error);
+      console.warn('[Waze Live Map Toolkit]', error);
       return false;
     } finally {
       if (requestId === requestSequence) {
@@ -729,7 +764,7 @@
         const signature = JSON.stringify([locale, price.tollPrice, price.tollPriceCurrencyCode]);
         if (tollFormatWarnings.get(route) !== signature) {
           tollFormatWarnings.set(route, signature);
-          console.warn('[Waze Live Map Route Toolkit] Cannot format toll price', error);
+          console.warn('[Waze Live Map Toolkit] Cannot format toll price', error);
         }
       }
     }
@@ -846,6 +881,23 @@
   let tooltipModules = null;
   let tooltipWarning = false;
 
+  function nativeWebpackRequire() {
+    // Capture only Waze's existing runtime; no modules or chunks are downloaded.
+    if (!wazeRequire) {
+      const chunks = window.webpackChunklivemap;
+      if (!Array.isArray(chunks)) return null;
+      const token = `wlmrt-runtime-${Date.now()}`;
+      chunks.push([
+        [token],
+        {},
+        (require) => {
+          wazeRequire = require;
+        },
+      ]);
+    }
+    return wazeRequire?.m ? wazeRequire : null;
+  }
+
   function nativeTooltipRuntime() {
     if (tooltipRuntime) return tooltipRuntime;
     let Tooltip = null;
@@ -874,21 +926,9 @@
     }
     if (!Tooltip) return null;
     try {
-      // Capture Waze's existing webpack runtime; do not load another React copy.
-      if (!wazeRequire) {
-        const chunks = window.webpackChunklivemap;
-        if (!Array.isArray(chunks)) return null;
-        const token = `wlmrt-tooltip-${Date.now()}`;
-        chunks.push([
-          [token],
-          {},
-          (require) => {
-            wazeRequire = require;
-          },
-        ]);
-      }
-      if (!wazeRequire?.m) return null;
-      const factories = Object.entries(wazeRequire.m);
+      const require = nativeWebpackRequire();
+      if (!require) return null;
+      const factories = Object.entries(require.m);
       if (tooltipModuleCount !== factories.length) {
         tooltipModuleCount = factories.length;
         tooltipModules = null;
@@ -898,7 +938,7 @@
           const source = Function.prototype.toString.call(factory);
           // Inspect only factories advertising the required APIs, then validate.
           if (!React && /\.createElement\s*=/.test(source) && /\.useState\s*=/.test(source)) {
-            const candidate = wazeRequire(id);
+            const candidate = require(id);
             if (
               typeof candidate.createElement === 'function' &&
               typeof candidate.useState === 'function'
@@ -906,7 +946,7 @@
               React = candidate;
           }
           if (!renderer && /\.createRoot\s*=/.test(source) && /\.hydrateRoot\s*=/.test(source)) {
-            const candidate = wazeRequire(id);
+            const candidate = require(id);
             if (typeof candidate.createRoot === 'function') renderer = candidate;
           }
           if (React && renderer) break;
@@ -917,7 +957,7 @@
     } catch (error) {
       if (!tooltipWarning) {
         tooltipWarning = true;
-        console.warn('[Waze Live Map Route Toolkit] Cannot access Waze tooltip', error);
+        console.warn('[Waze Live Map Toolkit] Cannot access Waze tooltip', error);
       }
     }
     return tooltipRuntime;
@@ -998,6 +1038,44 @@
   }
 
   let mapControl = null;
+  let mapControlRetry = null;
+  let mapControlPageActive = true;
+
+  function cancelMapControlRetry() {
+    clearTimeout(mapControlRetry?.timer);
+    mapControlRetry = null;
+  }
+
+  function retryMapControls(recenter, zoomIn, zoomOut) {
+    if (!mapControlPageActive) return;
+    if (
+      !mapControlRetry ||
+      mapControlRetry.recenter !== recenter ||
+      mapControlRetry.zoomIn !== zoomIn ||
+      mapControlRetry.zoomOut !== zoomOut
+    ) {
+      cancelMapControlRetry();
+      mapControlRetry = {
+        recenter,
+        zoomIn,
+        zoomOut,
+        remaining: 150,
+        deadline: performance.now() + 15000,
+        timer: null,
+      };
+    }
+    const retry = mapControlRetry;
+    if (retry.timer !== null || !retry.remaining || performance.now() >= retry.deadline) return;
+    // React context/layer initialization need not produce an observed DOM change.
+    // Keep startup retries bounded, coalesced, and independent of tile loading.
+    retry.timer = setTimeout(() => {
+      if (mapControlRetry !== retry) return;
+      retry.timer = null;
+      retry.remaining--;
+      if (performance.now() >= retry.deadline) return;
+      scheduleMount(false);
+    }, 100);
+  }
 
   function mapBridge(anchor) {
     const key = Object.keys(anchor).find((name) => name.startsWith('__reactFiber$'));
@@ -1090,10 +1168,12 @@
   let mapHttpClient = null;
   function nativeMapHttpClient() {
     if (mapHttpClient) return mapHttpClient;
-    for (const [id, factory] of Object.entries(wazeRequire?.m || {})) {
+    const require = nativeWebpackRequire();
+    if (!require) return null;
+    for (const [id, factory] of Object.entries(require.m)) {
       const source = Function.prototype.toString.call(factory);
       if (!/\.AxiosHeaders\s*=/.test(source) || !/\.isAxiosError\s*=/.test(source)) continue;
-      const exports = wazeRequire(id);
+      const exports = require(id);
       const client = exports.default || exports;
       if (
         typeof client.get === 'function' &&
@@ -1224,8 +1304,10 @@
     if (!before || !hasDirections() || clearingRoute)
       throw new Error('Waze route refresh is unavailable');
     const selected = before.highlightedRoute;
-    const originalFit = state.map.zoomToExtent;
-    const ownFit = Object.getOwnPropertyDescriptor(state.map, 'zoomToExtent');
+    // The UI can reconnect to another map while this request is completing.
+    const map = state.map;
+    const originalFit = map.zoomToExtent;
+    const ownFit = Object.getOwnPropertyDescriptor(map, 'zoomToExtent');
     const sameDirections = (routing) =>
       samePoint(before.from.latLng, routing?.from?.latLng) &&
       samePoint(before.to.latLng, routing?.to?.latLng) &&
@@ -1260,11 +1342,11 @@
       }
       return originalFit.apply(this, [bounds, ...args]);
     };
-    if (typeof originalFit === 'function') state.map.zoomToExtent = fit;
+    if (typeof originalFit === 'function') map.zoomToExtent = fit;
     const restoreFit = () => {
-      if (state.map.zoomToExtent === fit) {
-        if (ownFit) Object.defineProperty(state.map, 'zoomToExtent', ownFit);
-        else delete state.map.zoomToExtent;
+      if (map.zoomToExtent === fit) {
+        if (ownFit) Object.defineProperty(map, 'zoomToExtent', ownFit);
+        else delete map.zoomToExtent;
       }
     };
     run.cleanups.add(restoreFit);
@@ -1308,6 +1390,7 @@
   async function refreshMap(state) {
     if (
       mapControl !== state ||
+      !state.map ||
       state.busy ||
       activeRequest ||
       clearingRoute ||
@@ -1332,7 +1415,7 @@
         if (state.run === run)
           state.parts[part] = run.controller.signal.aborted ? 'cancelled' : 'error';
         if (!run.controller.signal.aborted)
-          console.warn(`[Waze Live Map Route Toolkit] Cannot refresh ${part}`, error);
+          console.warn(`[Waze Live Map Toolkit] Cannot refresh ${part}`, error);
       }
     };
     const jobs = [
@@ -1340,15 +1423,17 @@
         'tiles',
         () =>
           new Promise((resolve, reject) => {
-            state.finish = (error = false) => {
+            const finish = (error = false) => {
+              if (state.finish !== finish) return;
               clearTimeout(state.timer);
               state.timer = null;
               state.finish = null;
               if (error === true) reject(new Error('Map tiles could not be reloaded'));
               else resolve('ok');
             };
-            run.cleanups.add(() => state.finish?.(true));
-            state.timer = setTimeout(() => state.finish?.(true), 15000);
+            state.finish = finish;
+            run.cleanups.add(() => finish(true));
+            state.timer = setTimeout(() => finish(true), 15000);
             try {
               if (!state.layer.redraw(true)) state.finish?.(true);
             } catch (error) {
@@ -1367,26 +1452,18 @@
     renderMapRefresh(state);
   }
 
-  function unmountMapControls() {
-    const state = mapControl;
-    if (!state) return;
-    mapControl = null;
+  function disconnectMapControls(state) {
+    if (!state.map) return;
     state.run?.controller.abort();
     for (const cleanup of state.run?.cleanups || []) cleanup();
+    state.run = null;
+    state.busy = false;
+    state.parts = {};
     clearTimeout(state.timer);
+    state.timer = null;
     state.ol.events.unregister('zoomend', state, state.updateZoom);
     state.layer.events.unregister('loadend', state, state.onTilesLoaded);
     state.layer.events.unregister('tileerror', state, state.onTileError);
-    state.root.unmount();
-    state.valueRoot.unmount();
-    state.resizeObserver?.disconnect();
-    if (state.desktopControls) {
-      state.desktopControls.removeAttribute('data-wlmrt-map-controls');
-      state.desktopControls.style.removeProperty('--wlmrt-controls-bottom');
-      state.desktopControls.style.removeProperty('--wlmrt-zoom-extra-height');
-    }
-    state.host.remove();
-    state.value.remove();
     // Restore only our own configuration, without overwriting another extension.
     if (state.layer.resolutions === state.resolutions) {
       if (state.ol.div?.isConnected && state.map.getZoom() > state.original.maxZoomLevel) {
@@ -1397,21 +1474,94 @@
     if (state.map.maxZoomLevel === MAX_MAP_ZOOM) {
       state.map.maxZoomLevel = state.original.maxZoomLevel;
     }
+    state.map = null;
+    state.ol = null;
+    state.layer = null;
+    for (const element of [state.button, state.valueText]) {
+      element.dispatchEvent(
+        new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })
+      );
+    }
+    updateMapZoom(state);
+  }
+
+  function unmountMapControls() {
+    const state = mapControl;
+    if (!state) return;
+    mapControl = null;
+    disconnectMapControls(state);
+    state.root?.unmount();
+    state.valueRoot?.unmount();
+    state.resizeObserver?.disconnect();
+    if (state.desktopControls) {
+      state.desktopControls.removeAttribute('data-wlmrt-map-controls');
+      state.desktopControls.style.removeProperty('--wlmrt-controls-bottom');
+      state.desktopControls.style.removeProperty('--wlmrt-zoom-extra-height');
+    }
+    state.host.remove();
+    state.value.remove();
+  }
+
+  function renderMapTooltips(state) {
+    if (!state.runtime) return;
+    const label = t('refreshMap');
+    const signature = JSON.stringify([label, state.zoomLabel]);
+    if (state.tooltipSignature === signature) return;
+    state.tooltipSignature = signature;
+    const { React, Tooltip } = state.runtime;
+    state.root.render(
+      React.createElement(
+        Tooltip,
+        { text: label, placement: 'left' },
+        React.createElement('span', { ref: state.attachButton })
+      )
+    );
+    state.valueRoot.render(
+      React.createElement(
+        Tooltip,
+        { text: state.zoomLabel, placement: 'left' },
+        React.createElement('span', { ref: state.attachValue })
+      )
+    );
+  }
+
+  function updateMapZoom(state) {
+    const zoom = state.map?.getZoom();
+    const ready = Number.isFinite(zoom);
+    state.valueText.textContent = ready ? String(Math.round(zoom * 100) / 100) : '--';
+    const label = ready
+      ? `${t('zoomLevel')}: ${state.valueText.textContent}/${state.map.maxZoomLevel}`
+      : t('zoomLevel');
+    state.value.setAttribute('aria-label', label);
+    if (state.zoomLabel !== label) {
+      state.zoomLabel = label;
+      renderMapTooltips(state);
+    }
+    if (!ready) return;
+    for (const [link, disabled] of [
+      [state.zoomIn, zoom >= MAX_MAP_ZOOM || zoom >= state.layer.numZoomLevels - 1],
+      [state.zoomOut, zoom <= state.map.minZoomLevel || zoom <= state.ol.getMinZoom()],
+    ]) {
+      link.setAttribute('aria-disabled', String(disabled));
+      link.classList.toggle('wz-map-ol-zoom-link-disabled', disabled);
+      if (disabled) link.setAttribute('tabindex', '-1');
+      else link.removeAttribute('tabindex');
+    }
   }
 
   function renderMapRefresh(state) {
     if (mapControl !== state) return;
     const errors = Object.keys(state.parts || {}).filter((part) => state.parts[part] === 'error');
     const cancelled = Object.values(state.parts || {}).includes('cancelled');
-    const base = t('refreshMap');
     const problem = errors.length
       ? `${t('refreshFailed')}: ${errors.map((part) => t(`refreshParts.${part}`)).join(', ')}. ${t('retry')}`
       : cancelled
         ? t('refreshCancelled')
         : '';
     // The tooltip and accessible name describe the action, never its last error.
-    const label = base;
+    const label = t('refreshMap');
     const disabled =
+      !state.map ||
       state.busy ||
       Boolean(activeRequest) ||
       clearingRoute ||
@@ -1419,41 +1569,15 @@
     const signature = JSON.stringify([label, state.busy, disabled, problem]);
     if (state.signature === signature) return;
     state.signature = signature;
-    const { React, Tooltip } = state.runtime;
-    const button = React.createElement(
-      Tooltip,
-      { text: label, placement: 'left' },
-      React.createElement(
-        'button',
-        {
-          id: MAP_REFRESH_ID,
-          type: 'button',
-          className: 'wz-control-button',
-          'aria-label': label,
-          'aria-disabled': String(disabled),
-          'aria-busy': String(state.busy),
-          onClick: () => {
-            if (!disabled) refreshMap(state);
-          },
-        },
-        React.createElement(state.busy ? 'span' : 'i', {
-          className: state.busy ? 'wz-spinner' : 'w-icon w-icon-refresh',
-          'aria-hidden': 'true',
-        })
-      )
-    );
-    state.root.render(
-      React.createElement(
-        React.Fragment,
-        null,
-        button,
-        React.createElement(
-          'span',
-          { id: `${MAP_REFRESH_ID}-status`, role: 'status' },
-          state.busy ? '' : problem
-        )
-      )
-    );
+    state.button.setAttribute('aria-label', label);
+    state.button.setAttribute('aria-disabled', String(disabled));
+    state.button.setAttribute('aria-busy', String(state.busy));
+    const icon = document.createElement(state.busy ? 'span' : 'i');
+    icon.className = state.busy ? 'wz-spinner' : 'w-icon w-icon-refresh';
+    icon.setAttribute('aria-hidden', 'true');
+    state.button.replaceChildren(icon);
+    state.status.textContent = state.busy ? '' : problem;
+    renderMapTooltips(state);
   }
 
   function mountMapControls() {
@@ -1465,37 +1589,13 @@
     const zoomIn = document.querySelector('.wz-map-ol-zoom-in');
     const zoomOut = document.querySelector('.wz-map-ol-zoom-out');
     if (!recenter || !zoomIn || !zoomOut || zoomIn.parentElement !== zoomOut.parentElement) {
+      cancelMapControlRetry();
       unmountMapControls();
       return;
     }
-    const map = mapBridge(recenter);
-    const ol = map?.getOLMap();
-    const layer = map?.getLayerByName('LIVEMAP_TILES');
-    if (
-      !map ||
-      ol?.baseLayer !== layer ||
-      !Array.isArray(layer?.resolutions) ||
-      !layer.resolutions.length ||
-      typeof layer.redraw !== 'function' ||
-      !ol.events?.register ||
-      !ol.events?.unregister ||
-      !layer.events?.register ||
-      !layer.events?.unregister
-    ) {
-      unmountMapControls();
-      return;
-    }
-    if (
-      mapControl &&
-      (mapControl.map !== map ||
-        mapControl.layer !== layer ||
-        mapControl.zoomIn !== zoomIn ||
-        mapControl.zoomOut !== zoomOut)
-    )
+    if (mapControl && (mapControl.zoomIn !== zoomIn || mapControl.zoomOut !== zoomOut))
       unmountMapControls();
     if (!mapControl) {
-      const runtime = nativeTooltipRuntime();
-      if (!runtime) return;
       const host = document.createElement('div');
       host.id = `${MAP_REFRESH_ID}-host`;
       host.className = 'wz-map-control-container';
@@ -1505,34 +1605,54 @@
       value.className = 'olButton';
       // Available on demand to assistive technology without announcing every gesture.
       value.setAttribute('aria-live', 'off');
+      const tooltipHost = document.createElement('div');
+      const button = document.createElement('button');
+      button.id = MAP_REFRESH_ID;
+      button.type = 'button';
+      button.className = 'wz-control-button';
+      const status = document.createElement('span');
+      status.id = `${MAP_REFRESH_ID}-status`;
+      status.setAttribute('role', 'status');
+      tooltipHost.append(button);
+      host.append(tooltipHost, status);
+      const valueText = document.createElement('span');
+      value.append(valueText);
       const state = {
-        map,
-        ol,
-        layer,
+        map: null,
+        ol: null,
+        layer: null,
         recenter,
         zoomIn,
         zoomOut,
         host,
         value,
-        runtime,
-        root: runtime.createRoot(host),
-        valueRoot: runtime.createRoot(value),
+        button,
+        status,
+        tooltipHost,
+        valueText,
+        runtime: null,
+        root: null,
+        valueRoot: null,
         desktopControls: null,
         busy: false,
         timer: null,
         sequence: 0,
         run: null,
         parts: {},
-        original: {
-          maxZoomLevel: map.maxZoomLevel,
-          layer: {
-            resolutions: layer.resolutions,
-            numZoomLevels: layer.numZoomLevels,
-            minResolution: layer.minResolution,
-          },
-        },
       };
       mapControl = state;
+      button.addEventListener('click', () => refreshMap(state));
+      state.attachButton = (wrapper) => {
+        if (!wrapper) return;
+        wrapper.append(button);
+        if (state.restoreButtonFocus) {
+          state.restoreButtonFocus = false;
+          button.focus({ preventScroll: true });
+        }
+      };
+      state.attachValue = (wrapper) => {
+        if (wrapper) wrapper.append(valueText);
+      };
       state.adjustPosition = () =>
         state.desktopControls?.style.setProperty(
           '--wlmrt-zoom-extra-height',
@@ -1542,60 +1662,9 @@
         state.resizeObserver = new ResizeObserver(state.adjustPosition);
         state.resizeObserver.observe(value);
       }
-      // Preserve Waze's existing resolution progression and extend it to level 19.
-      state.resolutions = layer.resolutions.slice();
-      while (state.resolutions.length <= MAX_MAP_ZOOM) {
-        state.resolutions.push(state.resolutions[state.resolutions.length - 1] / 2);
-      }
-      Object.assign(layer, {
-        resolutions: state.resolutions,
-        numZoomLevels: state.resolutions.length,
-        minResolution: state.resolutions.at(-1),
-      });
-      map.maxZoomLevel = MAX_MAP_ZOOM;
-      state.updateZoom = () => {
-        const zoom = map.getZoom();
-        if (!Number.isFinite(zoom)) return;
-        const text = String(Math.round(zoom * 100) / 100);
-        const label = `${t('zoomLevel')}: ${text}/${map.maxZoomLevel}`;
-        if (state.zoomLabel !== label) {
-          state.zoomLabel = label;
-          value.setAttribute('aria-label', label);
-          const { React, Tooltip } = runtime;
-          state.valueRoot.render(
-            React.createElement(
-              Tooltip,
-              { text: label, placement: 'left' },
-              React.createElement('span', null, text)
-            )
-          );
-        }
-        // Waze refreshes these on zoomend; also sync after changing the ceiling.
-        for (const [link, disabled] of [
-          [zoomIn, zoom >= MAX_MAP_ZOOM || zoom >= layer.numZoomLevels - 1],
-          [zoomOut, zoom <= map.minZoomLevel || zoom <= ol.getMinZoom()],
-        ]) {
-          link.setAttribute('aria-disabled', String(disabled));
-          link.classList.toggle('wz-map-ol-zoom-link-disabled', disabled);
-          if (disabled) link.setAttribute('tabindex', '-1');
-          else link.removeAttribute('tabindex');
-        }
-      };
-      state.onTilesLoaded = () =>
-        queueMicrotask(() => {
-          // redraw() can unload the old grid before starting the replacement grid.
-          if (mapControl === state && !layer.loading && !(layer.numLoadingTiles > 0)) {
-            state.finish?.(state.tileFailed === true);
-          }
-        });
-      state.onTileError = () => {
-        if (state.finish) state.tileFailed = true;
-      };
-      ol.events.register('zoomend', state, state.updateZoom);
-      layer.events.register('loadend', state, state.onTilesLoaded);
-      layer.events.register('tileerror', state, state.onTileError);
+      state.updateZoom = () => updateMapZoom(state);
       const hover = (enter) =>
-        host.firstElementChild?.dispatchEvent(
+        button.dispatchEvent(
           new MouseEvent(enter ? 'mouseover' : 'mouseout', {
             bubbles: true,
             relatedTarget: enter ? null : document.body,
@@ -1606,6 +1675,8 @@
       host.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') hover(false);
       });
+      state.updateZoom();
+      renderMapRefresh(state);
     }
     const state = mapControl;
     // Reuse the roots/listeners when Waze replaces only its location control.
@@ -1637,6 +1708,81 @@
     if (locationHost.previousElementSibling !== state.host) locationHost.before(state.host);
     if (zoomIn.nextElementSibling !== state.value) zoomIn.after(state.value);
     state.adjustPosition?.();
+    const map = mapBridge(recenter);
+    const ol = map?.getOLMap();
+    const layer = map?.getLayerByName('LIVEMAP_TILES');
+    const usable = Boolean(
+      map &&
+      ol &&
+      ol.baseLayer === layer &&
+      Array.isArray(layer?.resolutions) &&
+      layer.resolutions.length &&
+      typeof layer.redraw === 'function' &&
+      ol.events?.register &&
+      ol.events?.unregister &&
+      layer.events?.register &&
+      layer.events?.unregister
+    );
+    if (state.map && (!usable || state.map !== map || state.layer !== layer || state.ol !== ol)) {
+      disconnectMapControls(state);
+    }
+    if (usable && !state.map) {
+      state.map = map;
+      state.ol = ol;
+      state.layer = layer;
+      state.original = {
+        maxZoomLevel: map.maxZoomLevel,
+        layer: {
+          resolutions: layer.resolutions,
+          numZoomLevels: layer.numZoomLevels,
+          minResolution: layer.minResolution,
+        },
+      };
+      // Preserve Waze's existing resolution progression and extend it to level 19.
+      state.resolutions = layer.resolutions.slice();
+      while (state.resolutions.length <= MAX_MAP_ZOOM) {
+        state.resolutions.push(state.resolutions[state.resolutions.length - 1] / 2);
+      }
+      Object.assign(layer, {
+        resolutions: state.resolutions,
+        numZoomLevels: state.resolutions.length,
+        minResolution: state.resolutions.at(-1),
+      });
+      map.maxZoomLevel = MAX_MAP_ZOOM;
+      state.onTilesLoaded = () => {
+        const finish = state.finish;
+        queueMicrotask(() => {
+          // redraw() can unload the old grid before starting the replacement grid.
+          if (
+            mapControl === state &&
+            state.layer === layer &&
+            state.finish === finish &&
+            !layer.loading &&
+            !(layer.numLoadingTiles > 0)
+          ) {
+            finish?.(state.tileFailed === true);
+          }
+        });
+      };
+      state.onTileError = () => {
+        if (state.finish) state.tileFailed = true;
+      };
+      ol.events.register('zoomend', state, state.updateZoom);
+      layer.events.register('loadend', state, state.onTilesLoaded);
+      layer.events.register('tileerror', state, state.onTileError);
+    }
+    if (!state.runtime) {
+      const runtime = nativeTooltipRuntime();
+      if (runtime) {
+        state.restoreButtonFocus = document.activeElement === state.button;
+        state.runtime = runtime;
+        state.root = runtime.createRoot(state.tooltipHost);
+        state.valueRoot = runtime.createRoot(state.value);
+        renderMapTooltips(state);
+      }
+    }
+    if (!state.map || !state.runtime) retryMapControls(recenter, zoomIn, zoomOut);
+    else cancelMapControlRetry();
     state.updateZoom();
     renderMapRefresh(state);
   }
@@ -1799,7 +1945,7 @@
       const signature = `${error?.name}: ${error?.message}`;
       if (integrationWarnings.get(name) !== signature) {
         integrationWarnings.set(name, signature);
-        console.warn(`[Waze Live Map Route Toolkit] Cannot update ${name}`, error);
+        console.warn(`[Waze Live Map Toolkit] Cannot update ${name}`, error);
       }
     }
   }
@@ -1872,8 +2018,17 @@
     attributes: true,
     attributeFilter: ['class'],
   });
-  window.addEventListener('popstate', () => scheduleMount());
-  window.addEventListener('pageshow', () => scheduleMount());
+  const navigationMount = () => {
+    mapControlPageActive = true;
+    cancelMapControlRetry();
+    scheduleMount();
+  };
+  window.addEventListener('popstate', navigationMount);
+  window.addEventListener('pageshow', navigationMount);
+  window.addEventListener('pagehide', () => {
+    mapControlPageActive = false;
+    cancelMapControlRetry();
+  });
   customElements.whenDefined('wz-checkbox').then(() => scheduleMount());
   scheduleMount();
 })();

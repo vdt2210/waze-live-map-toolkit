@@ -1,6 +1,6 @@
 # Script tests
 
-This folder currently contains the automated regression tests for [Waze Live Map Route Toolkit](../waze-live-map-route-toolkit.user.js). These files are for development and are not needed to install or use the userscript.
+This folder currently contains the automated regression tests for [Waze Live Map Toolkit](../waze-live-map-route-toolkit.user.js). These files are for development and are not needed to install or use the userscript.
 
 ## Run the tests
 
@@ -11,11 +11,13 @@ npm --prefix tests ci
 npm --prefix tests test
 ```
 
-The full suite checks script syntax and runs all seven test files. The UI tests require `jsdom`, installed by `npm ci`. All tests locate the userscript relative to their own files.
+The full suite checks script syntax and runs all eight test files. The UI tests require `jsdom`, installed by `npm ci`. All tests locate the userscript relative to their own files.
 
 A successful run prints a `PASS:` message for each test file and exits with code `0`. An assertion failure prints an error and exits with a nonzero code.
 
 ## Coverage
+
+[`startup-zoom.test.cjs`](./startup-zoom.test.cjs) checks that `livemapMapPosition` zoom is clamped to Waze's native 3–17 range at document-start, before UI initialization. It checks both bounds, valid values, coordinate and extra-field preservation, malformed data, and unavailable storage. Userscript-manager injection timing still needs live browser verification.
 
 [`clear-route.test.cjs`](./clear-route.test.cjs) checks clearing through Waze's native edit/clear controls with delayed DOM updates, preserved preferences, in-flight request cancellation and cleanup failures, repeated clicks, visibility based on `.wm-cards.is-destination.with-routing` including class-only updates, placement in the directions title, tooltip cleanup, and reentering directions. Native search handlers are test doubles; the search panel is never hidden and the page is never reloaded.
 
@@ -30,7 +32,7 @@ A successful run prints a `PASS:` message for each test file and exits with code
 - Slow successful requests and genuine routing failures.
 - Closing the directions panel or changing the destination during a request.
 - Avoid settings, unpaved-road defaults and overrides, preservation of unknown route options, and translation fallback.
-- The expected script version (`1.2.2`).
+- The expected script version (`1.3.0`).
 
 [`avoid-ui.test.cjs`](./avoid-ui.test.cjs) checks the Avoid panel, checkbox and dropdown interaction, keyboard navigation, translations, URL state, remounting, and missing route bridge behavior in `jsdom`. It also checks that window resize/scroll and document scroll close the dropdown without errors, including when it is already closed, while scrolling inside the menu keeps it open.
 
@@ -43,6 +45,10 @@ It also checks the refresh button's native tooltip adapter using real React/Reac
 [`map-refresh.test.cjs`](./map-refresh.test.cjs) checks concurrent tile, native GeoRSS and route refresh; waiting for all jobs; separate error results with action-only tooltips; the scoped manual cache key; popup snapshot cleanup; preserving the selected route and suppressing only native route fitting; native loading guards; destination/viewport changes; request deadlines; and interceptor/abort cleanup. [`native-map-data-runtime.cjs`](./native-map-data-runtime.cjs) models deferred Underscore debounce invocation with `cancel()` and no `flush()`, swallowed errors, request sequencing and Axios interceptor snapshots. These are contract tests, not live Waze integration tests.
 
 [`map-controls.test.cjs`](./map-controls.test.cjs) checks map controls without a routing panel, zoom level 19 and zoom-event updates, the current/maximum zoom tooltip, Waze's default tooltip delay, measured desktop-control offsets and resize cleanup, forced tile redraw, busy/retry behavior, localization, committed map context and listener cleanup. It also checks that geolocation pending/error/success glyph changes and replacement of the location button preserve the existing zoom DOM, refresh button, resolutions and listeners. Layout measurements and map methods are test doubles; browser layout and actual tile requests need separate verification.
+
+Startup coverage includes immediate refresh/zoom UI before map context, layer resolutions or tooltip runtime are ready; a disabled refresh button and `--` while map data is unavailable; usable controls without tooltip runtime; tooltip upgrades preserving DOM identity and keyboard focus; and connecting while tiles are still loading. Connection retries are coalesced with a 15-second deadline and 150-attempt limit. Tests also cover stale callbacks, page exit/restore, map loss/recovery without replacing UI, and cleanup when pending or connected native controls are removed or replaced.
+
+Map refresh coverage also verifies GeoRSS requests without tooltip discovery, and cancelling an active refresh on map disconnect while retaining the same UI, restoring the route-fit method and releasing request interceptors before reconnecting.
 
 `route-chips.test.cjs` verifies per-option toll prices and currency formatting, zero and missing prices, jam counts and severity, chip placement and wrapping, rerender cleanup, and committed React fiber selection with a simulated DOM. It does not verify live Waze compatibility.
 

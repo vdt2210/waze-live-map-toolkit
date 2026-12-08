@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
-const source = fs.readFileSync(path.join(__dirname, '..', 'waze-live-map-route-toolkit.user.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'waze-live-map-toolkit.user.js'), 'utf8');
 
 async function setup(fullUI = false, cancelThrows = false) {
   const dom = new JSDOM(`<html lang="en"><head></head><body><div class="wm-cards"><div class="wm-routing">
@@ -132,7 +132,6 @@ async function setup(fullUI = false, cancelThrows = false) {
     clear.dispatchEvent(new t.window.FocusEvent('focusin', { bubbles: true }));
     clear.dispatchEvent(new t.window.MouseEvent('mouseover', { bubbles: true }));
     await t.frame();
-    assert.ok(clear.getAttribute('aria-label'));
     assert.equal(clear.hasAttribute('title'), false);
     assert.equal(t.document.querySelector('.waze-tooltip'), null, 'clear has no hover or focus tooltip');
     clear.click(); clear.click();

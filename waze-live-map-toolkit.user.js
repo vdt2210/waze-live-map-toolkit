@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name           Waze Live Map Toolkit
 // @namespace      https://greasyfork.org/en/users/1603731-vdt2210
-// @version        1.3.0
+// @version        1.4.0
 // @author         vdt2210
 // @description    Refresh the map and live traffic, zoom to level 19, and customize vehicle and route preferences on Waze Live Map.
 // @description:vi Làm mới bản đồ và giao thông, thu phóng đến mức 19, tùy chỉnh phương tiện và tuyến đường trên Waze Live Map.
@@ -52,14 +52,11 @@
   const I18N = {
     en: {
       vehicles: { PRIVATE: 'Car', MOTORCYCLE: 'Motorcycle', TAXI: 'Taxi' },
-      vehicleType: 'Vehicle type',
-      clearRoute: 'Clear all and exit directions',
       refreshRoute: 'Refresh route',
+      fitRoute: 'Fit route to map',
       refreshMap: 'Refresh map',
-      refreshFailed: 'Failed to refresh',
-      refreshCancelled: 'Refresh interrupted by changes. Retry',
-      retry: 'Retry',
-      refreshParts: { tiles: 'map tiles', data: 'traffic data', route: 'route' },
+      autoRefreshOn: 'Turn off auto refresh',
+      autoRefreshOff: 'Refresh automatically',
       zoomLevel: 'Zoom level',
       avoid: 'Avoid',
       tolls: 'Tolls',
@@ -81,14 +78,11 @@
     },
     vi: {
       vehicles: { PRIVATE: 'Ô tô', MOTORCYCLE: 'Xe máy', TAXI: 'Taxi' },
-      vehicleType: 'Chọn phương tiện',
-      clearRoute: 'Xóa tất cả và thoát tìm đường',
       refreshRoute: 'Làm mới tuyến đường',
+      fitRoute: 'Thu phóng vừa tuyến đường',
       refreshMap: 'Làm mới bản đồ',
-      refreshFailed: 'Không thể làm mới',
-      refreshCancelled: 'Lần làm mới bị gián đoạn do thay đổi. Thử lại',
-      retry: 'Thử lại',
-      refreshParts: { tiles: 'tile bản đồ', data: 'dữ liệu giao thông', route: 'tuyến đường' },
+      autoRefreshOn: 'Tắt tự làm mới',
+      autoRefreshOff: 'Bật tự làm mới',
       zoomLevel: 'Mức thu phóng',
       avoid: 'Tránh',
       tolls: 'Thu phí',
@@ -112,8 +106,13 @@
   const ID = 'waze-vehicle-icons';
   const AVOID_ID = 'waze-route-avoids';
   const REFRESH_ID = 'waze-route-refresh';
+  const FIT_ROUTE_ID = 'waze-route-fit';
   const CLEAR_ID = 'waze-route-clear';
   const MAP_REFRESH_ID = 'waze-map-refresh';
+  const AUTO_REFRESH_ID = 'waze-map-auto-refresh';
+  const AUTO_REFRESH_KEY = 'wlmtAutoRefresh';
+  const AUTO_REFRESH_MS = 60000;
+  const MIN_GEORSS_ZOOM = 10;
   const ZOOM_VALUE_ID = 'waze-map-zoom-value';
   const MAX_MAP_ZOOM = 19;
   const STYLE_ID = `${ID}-style`;
@@ -443,13 +442,10 @@
         display: flex; align-items: center; justify-content: center; width: 24px; height: 24px;
       }
       #${CLEAR_ID} { flex: none; }
-      .wz-desktop-controls[data-wlmrt-map-controls] {
-        bottom: calc(var(--wlmrt-controls-bottom) + var(--wlmrt-zoom-extra-height, 15px));
+      .wz-desktop-controls[data-wlmt-map-controls] {
+        bottom: calc(var(--wlmt-controls-bottom) + var(--wlmt-zoom-extra-height, 15px));
       }
-      #${MAP_REFRESH_ID}-status {
-        position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
-        border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
-      }
+      #${MAP_REFRESH_ID}-host { display: flex; flex-direction: column; gap: 10px; }
       #${ZOOM_VALUE_ID} {
         display: block; box-sizing: border-box; width: 100%; padding: 0;
         text-align: center; font: 600 12px/1.2 Arial, sans-serif;
@@ -457,19 +453,20 @@
       }
       .wm-routes__header:has(> #${REFRESH_ID}-host) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
       #${REFRESH_ID} .w-icon { display: inline-block; font-size: 20px; }
+      #${REFRESH_ID}-host { display: flex; align-items: center; gap: 8px; }
       .wm-routing__scrollable:has(> .wm-routing-status:not(.wm-routing-status--mobile)) > .wm-routes { display: none; }
-      .wlmrt-route-badges { display: flex; flex-wrap: wrap; margin-top: 6px; }
-      .wm-routes-item-desktop__footer:has(> .wlmrt-average-speed) { flex-wrap: wrap; }
-      .wlmrt-average-speed { display: block; flex-basis: 100%; width: 100%; }
-      .wlmrt-route-badges .wm-routing-badges__item { white-space: normal; overflow-wrap: anywhere; max-width: 100%; padding: 2px 6px; }
-      .wlmrt-route-badges .wlmrt-traffic { --wlmrt-traffic-color: #ffc400; }
-      .wlmrt-route-badges .wlmrt-traffic--light { --wlmrt-traffic-color: #ffc400; }
-      .wlmrt-route-badges .wlmrt-traffic--moderate { --wlmrt-traffic-color: #ffa600; }
-      .wlmrt-route-badges .wlmrt-traffic--heavy { --wlmrt-traffic-color: #ff5252; }
-      .wlmrt-route-badges .wlmrt-traffic--bumperToBumper { --wlmrt-traffic-color: #ff5252; }
-      .wlmrt-route-badges .wlmrt-traffic-dot {
+      .wlmt-route-badges { display: flex; flex-wrap: wrap; margin-top: 6px; }
+      .wm-routes-item-desktop__footer:has(> .wlmt-average-speed) { flex-wrap: wrap; }
+      .wlmt-average-speed { display: block; flex-basis: 100%; width: 100%; }
+      .wlmt-route-badges .wm-routing-badges__item { white-space: normal; overflow-wrap: anywhere; max-width: 100%; padding: 2px 6px; }
+      .wlmt-route-badges .wlmt-traffic { --wlmt-traffic-color: #ffc400; }
+      .wlmt-route-badges .wlmt-traffic--light { --wlmt-traffic-color: #ffc400; }
+      .wlmt-route-badges .wlmt-traffic--moderate { --wlmt-traffic-color: #ffa600; }
+      .wlmt-route-badges .wlmt-traffic--heavy { --wlmt-traffic-color: #ff5252; }
+      .wlmt-route-badges .wlmt-traffic--bumperToBumper { --wlmt-traffic-color: #ff5252; }
+      .wlmt-route-badges .wlmt-traffic-dot {
         display: inline-block; width: 8px; height: 8px; border-radius: 50%;
-        margin-inline-end: 6px; background-color: var(--wlmrt-traffic-color);
+        margin-inline-end: 6px; background-color: var(--wlmt-traffic-color);
         vertical-align: middle;
       }
       #${ID} {
@@ -478,7 +475,7 @@
         box-sizing: border-box; width: 100%; background: #fff; color: #202124;
       }
       #${ID} wz-button { min-width: 48px; }
-      #${ID} wz-button[aria-pressed="true"][disabled] {
+      #${ID} wz-button[data-selected="true"][disabled] {
         --wz-button-disabled-background-color: var(--primary, #0099ff);
         --wz-button-disabled-color: var(--on_primary, #fff);
         --wz-button-cursor: default;
@@ -492,24 +489,24 @@
       #${AVOID_ID} fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
       #${AVOID_ID} summary { cursor: pointer; }
       #${AVOID_ID}[open] summary { margin-bottom: 8px; }
-      #${AVOID_ID} .wlmrt-avoid-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 8px; }
+      #${AVOID_ID} .wlmt-avoid-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 8px; }
       #${AVOID_ID} label { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
       #${AVOID_ID} wz-checkbox { --wz-checkbox-margin: 8px; min-width: 0; }
-      #${AVOID_ID} .wlmrt-unpaved { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      #${AVOID_ID} .wlmt-unpaved { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
       #${AVOID_ID} button { font: inherit; color: var(--primary, #0099ff); background: transparent; border: 0; padding: 8px 0 0; cursor: pointer; }
-      #${AVOID_ID} .wlmrt-unpaved .wz-react-dropdown__head { padding: 0; color: var(--content_default, #202124); font: inherit; text-align: start; }
+      #${AVOID_ID} .wlmt-unpaved .wz-react-dropdown__head { padding: 0; color: var(--content_default, #202124); font: inherit; text-align: start; }
       #${AVOID_ID} .wz-react-dropdown__head:focus-visible { outline: 2px solid var(--primary, #0099ff); outline-offset: 3px; border-radius: 3px; }
-      .wlmrt-avoid-menu { box-sizing: border-box; max-width: calc(100vw - 16px); color: var(--content_default, #202124); }
-      .wlmrt-avoid-menu .wz-react-dropdown__list { min-width: min(240px, calc(100vw - 16px)); font-size: inherit; }
-      .wlmrt-avoid-menu .wz-react-dropdown__option { font-size: inherit; outline: none; }
-      .wlmrt-avoid-menu .wz-react-dropdown__option:focus { background-color: rgba(0, 0, 0, .04); }
+      .wlmt-avoid-menu { box-sizing: border-box; max-width: calc(100vw - 16px); color: var(--content_default, #202124); }
+      .wlmt-avoid-menu .wz-react-dropdown__list { min-width: min(240px, calc(100vw - 16px)); font-size: inherit; }
+      .wlmt-avoid-menu .wz-react-dropdown__option { font-size: inherit; outline: none; }
+      .wlmt-avoid-menu .wz-react-dropdown__option:focus { background-color: rgba(0, 0, 0, .04); }
       #${AVOID_ID} [hidden] { display: none; }
       .wz-search-suggestions:not(:empty) ~ #${AVOID_ID} { display: none; }
     `;
     (document.head || document.documentElement).append(style);
   }
 
-  function createUnpavedDropdown(labelId) {
+  function createUnpavedDropdown() {
     const element = document.createElement('div');
     element.className = 'wz-react-dropdown';
     const head = document.createElement('button');
@@ -517,22 +514,16 @@
     head.className = 'wz-react-dropdown__head is-default';
     head.dataset.avoid = 'unpaved';
     head.id = `${AVOID_ID}-unpaved-value`;
-    head.setAttribute('aria-labelledby', `${labelId} ${head.id}`);
-    head.setAttribute('aria-haspopup', 'listbox');
-    head.setAttribute('aria-expanded', 'false');
+    head.setAttribute('data-expanded', 'false');
     const menu = document.createElement('div');
-    menu.className = 'wz-react-dropdown__list-container wlmrt-avoid-menu';
+    menu.className = 'wz-react-dropdown__list-container wlmt-avoid-menu';
     const list = document.createElement('div');
     list.className = 'wz-react-dropdown__list';
     list.id = `${AVOID_ID}-unpaved-menu`;
-    list.setAttribute('role', 'listbox');
-    list.setAttribute('aria-labelledby', labelId);
-    head.setAttribute('aria-controls', list.id);
     menu.append(list);
     const options = ['allow', 'avoid_long', 'avoid_all'].map((value) => {
       const option = document.createElement('div');
       option.className = 'wz-react-dropdown__option';
-      option.setAttribute('role', 'option');
       option.tabIndex = -1;
       option.dataset.i18n = value;
       option.dataset.value = value;
@@ -552,7 +543,7 @@
     });
     function close(focus = false) {
       menu.remove();
-      head.setAttribute('aria-expanded', 'false');
+      head.setAttribute('data-expanded', 'false');
       head.classList.remove('is-active');
       if (focus) head.focus();
     }
@@ -569,7 +560,7 @@
       menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8))}px`;
       const height = menu.offsetHeight;
       menu.style.top = `${rect.bottom + height + 16 <= window.innerHeight ? rect.bottom : Math.max(8, rect.top - height - 16)}px`;
-      head.setAttribute('aria-expanded', 'true');
+      head.setAttribute('data-expanded', 'true');
       head.classList.add('is-active');
       (last
         ? options.at(-1)
@@ -621,7 +612,6 @@
         for (const option of options) {
           const text = t(option.dataset.i18n);
           if (option.textContent !== text) option.textContent = text;
-          option.setAttribute('aria-selected', String(option.dataset.value === value));
           option.classList.toggle('is-selected', option.dataset.value === value);
         }
       },
@@ -658,9 +648,8 @@
       summary.dataset.i18n = 'avoid';
       panel.append(summary);
       const fieldset = document.createElement('fieldset');
-      fieldset.setAttribute('aria-label', t('avoid'));
       const grid = document.createElement('div');
-      grid.className = 'wlmrt-avoid-grid';
+      grid.className = 'wlmt-avoid-grid';
       for (const [index, key] of ['tolls', 'ferries', 'freeways', 'difficult'].entries()) {
         const input = document.createElement('wz-checkbox');
         input.dataset.avoid = avoidFlags[index];
@@ -676,11 +665,11 @@
       fieldset.append(grid);
       panel.append(fieldset);
       const label = document.createElement('div');
-      label.className = 'wlmrt-unpaved';
+      label.className = 'wlmt-unpaved';
       const text = document.createElement('span');
       text.dataset.i18n = 'unpaved';
       text.id = `${AVOID_ID}-unpaved-label`;
-      unpavedControl = createUnpavedDropdown(text.id);
+      unpavedControl = createUnpavedDropdown();
       label.append(text, unpavedControl.element);
       panel.append(label);
     }
@@ -693,7 +682,6 @@
       if (node.textContent !== text) node.textContent = text;
     }
     const selected = selectedAvoids();
-    panel.querySelector('fieldset').setAttribute('aria-label', t('avoid'));
     for (const input of panel.querySelectorAll('wz-checkbox')) {
       if (input.checked !== selected[input.dataset.avoid])
         input.checked = selected[input.dataset.avoid];
@@ -801,14 +789,14 @@
         const count = counts.get(level);
         if (!count) continue;
         const label = level === 'unknown' ? t('traffic') : t(`trafficLevels.${level}`);
-        chips.push([`wlmrt-traffic wlmrt-traffic--${level}`, `${label} ×${number.format(count)}`]);
+        chips.push([`wlmt-traffic wlmt-traffic--${level}`, `${label} ×${number.format(count)}`]);
       }
     }
     return chips;
   }
 
   function mountAverageSpeed(footer, route) {
-    const previous = footer.querySelector('.wlmrt-average-speed');
+    const previous = footer.querySelector('.wlmt-average-speed');
     if (
       !route ||
       !Number.isFinite(route.meters) ||
@@ -833,7 +821,7 @@
     const text = `${t('averageSpeed')}: ${formatter.format(speed)} ${route.isImperial ? 'mph' : 'km/h'}`;
     if (previous?.textContent === text && footer.lastChild === previous) return;
     const node = previous || document.createElement('span');
-    node.className = 'wlmrt-average-speed';
+    node.className = 'wlmt-average-speed';
     if (node.textContent !== text) node.textContent = text;
     footer.append(node);
   }
@@ -844,7 +832,7 @@
     for (const card of document.querySelectorAll('.wm-routes-item-desktop')) {
       const details = card.querySelector('.wm-routes-item-desktop__details');
       const footer = details?.querySelector('.wm-routes-item-desktop__footer');
-      const previous = details?.querySelector('.wlmrt-route-badges');
+      const previous = details?.querySelector('.wlmt-route-badges');
       const route = cardRoute(card, committedTrees);
       if (footer) mountAverageSpeed(footer, route);
       const chips = routeChips(route);
@@ -856,15 +844,14 @@
       if (previous?.dataset.signature === signature && footer.nextElementSibling === previous)
         continue;
       const list = document.createElement('ul');
-      list.className = 'wm-routing-badges wlmrt-route-badges';
+      list.className = 'wm-routing-badges wlmt-route-badges';
       list.dataset.signature = signature;
       for (const [kind, text] of chips) {
         const chip = document.createElement('li');
         chip.className = ['wm-routing-badges__item', kind].filter(Boolean).join(' ');
-        if (kind.startsWith('wlmrt-traffic ')) {
+        if (kind.startsWith('wlmt-traffic ')) {
           const dot = document.createElement('span');
-          dot.className = 'wlmrt-traffic-dot';
-          dot.setAttribute('aria-hidden', 'true');
+          dot.className = 'wlmt-traffic-dot';
           chip.append(dot);
         }
         chip.append(document.createTextNode(text));
@@ -886,7 +873,7 @@
     if (!wazeRequire) {
       const chunks = window.webpackChunklivemap;
       if (!Array.isArray(chunks)) return null;
-      const token = `wlmrt-runtime-${Date.now()}`;
+      const token = `wlmt-runtime-${Date.now()}`;
       chunks.push([
         [token],
         {},
@@ -970,6 +957,87 @@
     refreshControl = null;
   }
 
+  function fitSelectedRoute() {
+    const routing = routeBridge()?.routing;
+    const map = mapControl?.map;
+    if (
+      !map ||
+      typeof map.zoomToExtent !== 'function' ||
+      activeRequest ||
+      clearingRoute ||
+      routing?.locked
+    )
+      return;
+    const points = routing?.highlightedRoute?.latLngs;
+    if (!Array.isArray(points) || !points.length) return;
+    let minLng = Infinity,
+      minLat = Infinity,
+      maxLng = -Infinity,
+      maxLat = -Infinity;
+    for (const geometry of [points, [routing.from?.latLng, routing.to?.latLng].filter(Boolean)]) {
+      for (const point of geometry) {
+        if (!Number.isFinite(point?.lng) || !Number.isFinite(point?.lat)) return;
+        minLng = Math.min(minLng, point.lng);
+        minLat = Math.min(minLat, point.lat);
+        maxLng = Math.max(maxLng, point.lng);
+        maxLat = Math.max(maxLat, point.lat);
+      }
+    }
+    // Read layout only on click. Reserve only the panel area covering the map.
+    const viewport = map.getViewportElement?.() || mapControl.ol?.div;
+    const rect = viewport?.getBoundingClientRect();
+    const panel = document.querySelector('.wm-cards.is-destination.with-routing');
+    if (rect?.width > 0 && rect.height > 0) {
+      let free = {
+        left: Math.max(0, rect.left),
+        top: Math.max(0, rect.top),
+        right: Math.min(window.innerWidth, rect.right),
+        bottom: Math.min(window.innerHeight, rect.bottom),
+      };
+      const panelRect = panel?.getBoundingClientRect();
+      if (
+        panelRect?.width > 0 &&
+        panelRect.height > 0 &&
+        getComputedStyle(panel).visibility !== 'hidden'
+      ) {
+        const overlap = {
+          left: Math.max(free.left, panelRect.left),
+          top: Math.max(free.top, panelRect.top),
+          right: Math.min(free.right, panelRect.right),
+          bottom: Math.min(free.bottom, panelRect.bottom),
+        };
+        if (overlap.right > overlap.left && overlap.bottom > overlap.top) {
+          const candidates = [
+            { ...free, right: overlap.left },
+            { ...free, left: overlap.right },
+            { ...free, bottom: overlap.top },
+            { ...free, top: overlap.bottom },
+          ];
+          const area = (r) => Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
+          free = candidates.reduce((best, r) => (area(r) > area(best) ? r : best));
+        }
+      }
+      const width = free.right - free.left,
+        height = free.bottom - free.top;
+      if (width <= 0 || height <= 0) return;
+      const projectLat = (lat) =>
+        (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+      const unprojectLat = (y) =>
+        ((2 * Math.atan(Math.exp((y * Math.PI) / 180)) - Math.PI / 2) * 180) / Math.PI;
+      const minY = projectLat(minLat),
+        maxY = projectLat(maxLat);
+      const scale = Math.max((maxLng - minLng) / width, (maxY - minY) / height);
+      if (!Number.isFinite(scale)) return;
+      minLng -= (free.left - rect.left) * scale;
+      maxLng += (rect.right - free.right) * scale;
+      // Avoid projection roundoff when no vertical space is obscured.
+      if (free.bottom < rect.bottom)
+        minLat = unprojectLat(minY - (rect.bottom - free.bottom) * scale);
+      if (free.top > rect.top) maxLat = unprojectLat(maxY + (free.top - rect.top) * scale);
+    }
+    map.zoomToExtent([minLng, minLat, maxLng, maxLat]);
+  }
+
   function mountRefresh() {
     const title = document.querySelector(
       '.wm-routes__header.wm-routing__reducer .wm-routes__title'
@@ -985,18 +1053,20 @@
       host.id = `${REFRESH_ID}-host`;
       const root = runtime.createRoot(host);
       // Forward keyboard focus/Escape to the native hover trigger as well.
-      const hover = (enter) => {
-        host.firstElementChild?.dispatchEvent(
+      const hover = (enter, event) => {
+        const button = event.target.closest('wz-button');
+        const trigger = button?.parentElement === host ? button : button?.parentElement;
+        trigger?.dispatchEvent(
           new MouseEvent(enter ? 'mouseover' : 'mouseout', {
             bubbles: true,
             relatedTarget: enter ? null : document.body,
           })
         );
       };
-      host.addEventListener('focusin', () => hover(true));
-      host.addEventListener('focusout', () => hover(false));
+      host.addEventListener('focusin', (event) => hover(true, event));
+      host.addEventListener('focusout', (event) => hover(false, event));
       host.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') hover(false);
+        if (event.key === 'Escape') hover(false, event);
       });
       refreshControl = { host, root, signature: null };
     }
@@ -1006,7 +1076,11 @@
     const bridge = routeBridge();
     const busy = Boolean(activeRequest) || Boolean(bridge?.routing.locked);
     const disabled = busy || !bridge;
-    const signature = JSON.stringify([label, busy, disabled]);
+    const showFit = Boolean(bridge?.routing.highlightedRoute?.latLngs?.length);
+    const fitDisabled =
+      busy || clearingRoute || typeof mapControl?.map?.zoomToExtent !== 'function';
+    const fitLabel = t('fitRoute');
+    const signature = JSON.stringify([label, busy, disabled, showFit, fitDisabled, fitLabel]);
     if (refreshControl.signature === signature) return;
     refreshControl.signature = signature;
     const { React, Tooltip } = runtime;
@@ -1018,28 +1092,209 @@
         color: 'secondary',
         size: 'sm',
         disabled,
-        'aria-label': label,
-        'aria-busy': String(busy),
+        'data-busy': String(busy),
         onClick: () => {
           if (!disabled && !activeRequest) updateRoute(() => {}, true);
         },
       },
       React.createElement(busy ? 'span' : 'i', {
         className: busy ? 'wz-spinner' : 'w-icon w-icon-refresh',
-        'aria-hidden': 'true',
       })
     );
     // Removing the native tooltip while busy also cleans up its portal/observers.
+    const refresh = disabled
+      ? button
+      : React.createElement(Tooltip, { text: label, placement: 'top', delayMs: 400 }, button);
+    const fitButton =
+      showFit &&
+      React.createElement(
+        'wz-button',
+        {
+          id: FIT_ROUTE_ID,
+          type: 'button',
+          color: 'secondary',
+          size: 'sm',
+          disabled: fitDisabled,
+          onClick: fitSelectedRoute,
+        },
+        React.createElement(
+          'svg',
+          {
+            viewBox: '0 0 24 24',
+            width: 20,
+            height: 20,
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 2,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          },
+          React.createElement('path', { d: 'M8 3H3v5 M16 3h5v5 M21 16v5h-5 M8 21H3v-5' })
+        )
+      );
     root.render(
-      disabled
-        ? button
-        : React.createElement(Tooltip, { text: label, placement: 'top', delayMs: 400 }, button)
+      React.createElement(
+        React.Fragment,
+        null,
+        refresh,
+        showFit &&
+          (fitDisabled
+            ? fitButton
+            : React.createElement(
+                Tooltip,
+                { text: fitLabel, placement: 'top', delayMs: 400 },
+                fitButton
+              ))
+      )
     );
   }
 
   let mapControl = null;
   let mapControlRetry = null;
   let mapControlPageActive = true;
+  let autoRefreshEnabled = false;
+  try {
+    autoRefreshEnabled = localStorage.getItem(AUTO_REFRESH_KEY) === 'true';
+  } catch {
+    /* Storage can be unavailable in private browsing. */
+  }
+
+  function stopAutoRefresh(state) {
+    clearTimeout(state.autoTimer);
+    state.autoTimer = null;
+  }
+
+  function disconnectAutoRefresh(state) {
+    stopAutoRefresh(state);
+    state.stopDataTracking?.();
+    state.stopDataTracking = null;
+    state.dataRequests?.clear();
+  }
+
+  function trackMapData(state) {
+    if (state.stopDataTracking) return true;
+    const client = nativeMapHttpClient();
+    if (!client) return false;
+    const requests = state.dataRequests;
+    let connected = true;
+    const requestId = client.interceptors.request.use((config) => {
+      if (
+        connected &&
+        mapControl === state &&
+        state.map &&
+        new URL(config.url, location.href).pathname === '/live-map/api/georss'
+      ) {
+        requests.set(config, state.viewportSequence);
+        renderMapRefresh(state);
+      }
+      return config;
+    });
+    const complete = (config) => {
+      if (!connected) return;
+      const generation = requests.get(config);
+      if (!requests.delete(config)) return;
+      if (mapControl === state && state.map) {
+        // Failed attempts wait a full cycle too; they do not count as fresh data.
+        if (generation === state.viewportSequence) state.due.data = Date.now() + AUTO_REFRESH_MS;
+        renderMapRefresh(state);
+        scheduleAutoRefresh(state);
+      }
+    };
+    const responseId = client.interceptors.response.use(
+      (response) => {
+        complete(response.config);
+        return response;
+      },
+      (error) => {
+        complete(error.config);
+        return Promise.reject(error);
+      }
+    );
+    state.stopDataTracking = () => {
+      connected = false;
+      client.interceptors.request.eject(requestId);
+      client.interceptors.response.eject(responseId);
+    };
+    return true;
+  }
+
+  function observeRouteRefresh(state, routing) {
+    if (routing?.locked || routing?.error || !routing?.routes?.length) return;
+    if (state.lastRoutes !== routing.routes) {
+      state.lastRoutes = routing.routes;
+      state.due.route = Date.now() + AUTO_REFRESH_MS;
+    }
+  }
+
+  function scheduleAutoRefresh(state) {
+    stopAutoRefresh(state);
+    const tracking = mapControl === state && state.map ? trackMapData(state) : false;
+    if (
+      !autoRefreshEnabled ||
+      mapControl !== state ||
+      !state.map ||
+      !mapControlPageActive ||
+      document.hidden
+    )
+      return;
+    const routing = routeBridge()?.routing;
+    observeRouteRefresh(state, routing);
+    const blocked =
+      !tracking ||
+      state.busy ||
+      state.moving ||
+      state.dataRequests.size ||
+      activeRequest ||
+      clearingRoute ||
+      routing?.locked;
+    const next = Math.min(
+      state.map.getZoom() >= MIN_GEORSS_ZOOM ? state.due.data : Infinity,
+      hasDirections() ? state.due.route : Infinity
+    );
+    if (!Number.isFinite(next)) return;
+    const delay = blocked ? 1000 : Math.max(0, next - Date.now(), state.settleUntil - Date.now());
+    state.autoTimer = setTimeout(() => {
+      state.autoTimer = null;
+      if (
+        !autoRefreshEnabled ||
+        mapControl !== state ||
+        !state.map ||
+        !mapControlPageActive ||
+        document.hidden
+      )
+        return;
+      // Read again after the timer; routing may have changed since scheduling.
+      const routing = routeBridge()?.routing;
+      observeRouteRefresh(state, routing);
+      if (
+        state.busy ||
+        state.moving ||
+        state.dataRequests.size ||
+        activeRequest ||
+        clearingRoute ||
+        routing?.locked ||
+        !trackMapData(state)
+      ) {
+        scheduleAutoRefresh(state);
+        return;
+      }
+      const now = Date.now();
+      const parts = {
+        data: state.map.getZoom() >= MIN_GEORSS_ZOOM && now >= state.due.data,
+        route: hasDirections() && now >= state.due.route,
+        tiles: false,
+      };
+      if (parts.data || parts.route) void refreshMap(state, parts);
+      else scheduleAutoRefresh(state);
+    }, delay);
+  }
+
+  function renderAutoRefresh(state) {
+    state.autoButton.dataset.enabled = String(autoRefreshEnabled);
+    state.autoButton.classList.toggle('is-active', autoRefreshEnabled);
+    state.autoSlash.style.display = autoRefreshEnabled ? 'none' : '';
+    renderMapTooltips(state);
+  }
 
   function cancelMapControlRetry() {
     clearTimeout(mapControlRetry?.timer);
@@ -1166,8 +1421,13 @@
   }
 
   let mapHttpClient = null;
+  let mapHttpScanAfter = 0;
   function nativeMapHttpClient() {
     if (mapHttpClient) return mapHttpClient;
+    const now = performance.now();
+    if (now < mapHttpScanAfter) return null;
+    // Missing modules can arrive later; bound repeated discovery without caching failure forever.
+    mapHttpScanAfter = now + 1000;
     const require = nativeWebpackRequire();
     if (!require) return null;
     for (const [id, factory] of Object.entries(require.m)) {
@@ -1205,7 +1465,7 @@
     // Moving the viewport supersedes this manual refresh. Leave Waze's next
     // debounced background load untouched instead of borrowing that request.
     state.ol.events.register('movestart', run, cancel);
-    const owns = (config) => config && (config === request || config.params?._wlmrt === nonce);
+    const owns = (config) => config && (config === request || config.params?._wlmt === nonce);
     // Keep tracking until Waze's native debounce actually starts its request.
     const requestId = client.interceptors.request.use((config) => {
       if (
@@ -1216,7 +1476,7 @@
         return config;
       request = config;
       sequence = bridge.sequenceRef?.current;
-      config.params = { ...config.params, _wlmrt: nonce };
+      config.params = { ...config.params, _wlmt: nonce };
       if (!config.timeout) config.timeout = 15000;
       config.signal =
         config.signal && typeof AbortSignal.any === 'function'
@@ -1240,18 +1500,11 @@
       () => complete({ error: new Error('Waze GeoRSS refresh timed out') }),
       20000
     );
-    const lowZoom =
-      state.map.getZoom() < 10
-        ? setTimeout(() => {
-            if (!request) complete({ skipped: true });
-          }, 1000)
-        : null;
     let cleaned = false;
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
       clearTimeout(deadline);
-      clearTimeout(lowZoom);
       run.controller.signal.removeEventListener('abort', cancel);
       state.ol.events.unregister('movestart', run, cancel);
       client.interceptors.request.eject(requestId);
@@ -1265,7 +1518,6 @@
       if (outcome.cancelled || run.controller.signal.aborted || mapControl !== state)
         return 'cancelled';
       if (outcome.error) throw outcome.error;
-      if (outcome.skipped) return 'skipped';
       // The HTTP interceptor runs before Waze parses and renders the response.
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       if (controller.signal.aborted || mapControl !== state) return 'cancelled';
@@ -1387,62 +1639,77 @@
     }
   }
 
-  async function refreshMap(state) {
+  async function refreshMap(state, parts = { tiles: true, data: true, route: hasDirections() }) {
     if (
       mapControl !== state ||
       !state.map ||
       state.busy ||
+      state.moving ||
+      state.dataRequests.size ||
+      Date.now() < state.settleUntil ||
       activeRequest ||
       clearingRoute ||
       routeBridge()?.routing.locked
     )
       return;
+    parts = { ...parts, data: Boolean(parts.data) && state.map.getZoom() >= MIN_GEORSS_ZOOM };
+    if (!Object.values(parts).some(Boolean)) {
+      scheduleAutoRefresh(state);
+      return;
+    }
     const run = { id: ++state.sequence, controller: new AbortController(), cleanups: new Set() };
     state.run = run;
     state.busy = true;
     state.tileFailed = false;
-    state.parts = {
-      tiles: 'pending',
-      data: 'pending',
-      ...(hasDirections() && { route: 'pending' }),
-    };
+    stopAutoRefresh(state);
+    state.parts = Object.fromEntries(
+      Object.entries(parts)
+        .filter(([, enabled]) => enabled)
+        .map(([part]) => [part, 'pending'])
+    );
     renderMapRefresh(state);
     const execute = async (part, action) => {
       try {
         const result = await action();
-        if (state.run === run) state.parts[part] = result || 'ok';
+        if (state.run === run) {
+          state.parts[part] = result || 'ok';
+          if (part in state.due) state.due[part] = Date.now() + AUTO_REFRESH_MS;
+        }
       } catch (error) {
         if (state.run === run)
           state.parts[part] = run.controller.signal.aborted ? 'cancelled' : 'error';
+        if (state.run === run && part in state.due) state.due[part] = Date.now() + AUTO_REFRESH_MS;
         if (!run.controller.signal.aborted)
           console.warn(`[Waze Live Map Toolkit] Cannot refresh ${part}`, error);
       }
     };
-    const jobs = [
-      execute(
-        'tiles',
-        () =>
-          new Promise((resolve, reject) => {
-            const finish = (error = false) => {
-              if (state.finish !== finish) return;
-              clearTimeout(state.timer);
-              state.timer = null;
-              state.finish = null;
-              if (error === true) reject(new Error('Map tiles could not be reloaded'));
-              else resolve('ok');
-            };
-            state.finish = finish;
-            run.cleanups.add(() => finish(true));
-            state.timer = setTimeout(() => finish(true), 15000);
-            try {
-              if (!state.layer.redraw(true)) state.finish?.(true);
-            } catch (error) {
-              state.finish?.(true);
-            }
-          })
-      ),
-      execute('data', () => refreshMapData(state, run)),
-    ];
+    const jobs = [];
+    if (parts.tiles)
+      jobs.push(
+        execute(
+          'tiles',
+          () =>
+            new Promise((resolve, reject) => {
+              const finish = (error = false) => {
+                if (state.finish !== finish) return;
+                clearTimeout(state.timer);
+                state.timer = null;
+                state.finish = null;
+                if (error === true) reject(new Error('Map tiles could not be reloaded'));
+                else resolve('ok');
+              };
+              state.finish = finish;
+              run.cleanups.add(() => finish(true));
+              state.timer = setTimeout(() => finish(true), 15000);
+              try {
+                if (!state.layer.redraw(true)) state.finish?.(true);
+              } catch (error) {
+                state.finish?.(true);
+              }
+            })
+        )
+      );
+    if (parts.data) jobs.push(execute('data', () => refreshMapData(state, run)));
     if (state.parts.route) jobs.push(execute('route', () => refreshMapRoute(state, run)));
     await Promise.allSettled(jobs);
     for (const cleanup of run.cleanups) cleanup();
@@ -1450,9 +1717,13 @@
     state.run = null;
     state.busy = false;
     renderMapRefresh(state);
+    scheduleAutoRefresh(state);
   }
 
   function disconnectMapControls(state) {
+    disconnectAutoRefresh(state);
+    clearTimeout(state.moveTimer);
+    state.moveTimer = null;
     if (!state.map) return;
     state.run?.controller.abort();
     for (const cleanup of state.run?.cleanups || []) cleanup();
@@ -1462,6 +1733,9 @@
     clearTimeout(state.timer);
     state.timer = null;
     state.ol.events.unregister('zoomend', state, state.updateZoom);
+    state.ol.events.unregister('movestart', state, state.onMoveStart);
+    state.ol.events.unregister('moveend', state, state.onMoveEnd);
+    state.moving = false;
     state.layer.events.unregister('loadend', state, state.onTilesLoaded);
     state.layer.events.unregister('tileerror', state, state.onTileError);
     // Restore only our own configuration, without overwriting another extension.
@@ -1489,14 +1763,16 @@
     const state = mapControl;
     if (!state) return;
     mapControl = null;
+    state.recenter.removeEventListener('click', state.onRecenter, true);
     disconnectMapControls(state);
     state.root?.unmount();
+    state.autoRoot?.unmount();
     state.valueRoot?.unmount();
     state.resizeObserver?.disconnect();
     if (state.desktopControls) {
-      state.desktopControls.removeAttribute('data-wlmrt-map-controls');
-      state.desktopControls.style.removeProperty('--wlmrt-controls-bottom');
-      state.desktopControls.style.removeProperty('--wlmrt-zoom-extra-height');
+      state.desktopControls.removeAttribute('data-wlmt-map-controls');
+      state.desktopControls.style.removeProperty('--wlmt-controls-bottom');
+      state.desktopControls.style.removeProperty('--wlmt-zoom-extra-height');
     }
     state.host.remove();
     state.value.remove();
@@ -1505,7 +1781,8 @@
   function renderMapTooltips(state) {
     if (!state.runtime) return;
     const label = t('refreshMap');
-    const signature = JSON.stringify([label, state.zoomLabel]);
+    const autoLabel = t(autoRefreshEnabled ? 'autoRefreshOn' : 'autoRefreshOff');
+    const signature = JSON.stringify([label, state.zoomLabel, autoLabel]);
     if (state.tooltipSignature === signature) return;
     state.tooltipSignature = signature;
     const { React, Tooltip } = state.runtime;
@@ -1514,6 +1791,13 @@
         Tooltip,
         { text: label, placement: 'left' },
         React.createElement('span', { ref: state.attachButton })
+      )
+    );
+    state.autoRoot.render(
+      React.createElement(
+        Tooltip,
+        { text: autoLabel, placement: 'left' },
+        React.createElement('span', { ref: state.attachAutoButton })
       )
     );
     state.valueRoot.render(
@@ -1532,7 +1816,6 @@
     const label = ready
       ? `${t('zoomLevel')}: ${state.valueText.textContent}/${state.map.maxZoomLevel}`
       : t('zoomLevel');
-    state.value.setAttribute('aria-label', label);
     if (state.zoomLabel !== label) {
       state.zoomLabel = label;
       renderMapTooltips(state);
@@ -1542,7 +1825,7 @@
       [state.zoomIn, zoom >= MAX_MAP_ZOOM || zoom >= state.layer.numZoomLevels - 1],
       [state.zoomOut, zoom <= state.map.minZoomLevel || zoom <= state.ol.getMinZoom()],
     ]) {
-      link.setAttribute('aria-disabled', String(disabled));
+      link.setAttribute('data-disabled', String(disabled));
       link.classList.toggle('wz-map-ol-zoom-link-disabled', disabled);
       if (disabled) link.setAttribute('tabindex', '-1');
       else link.removeAttribute('tabindex');
@@ -1551,32 +1834,24 @@
 
   function renderMapRefresh(state) {
     if (mapControl !== state) return;
-    const errors = Object.keys(state.parts || {}).filter((part) => state.parts[part] === 'error');
-    const cancelled = Object.values(state.parts || {}).includes('cancelled');
-    const problem = errors.length
-      ? `${t('refreshFailed')}: ${errors.map((part) => t(`refreshParts.${part}`)).join(', ')}. ${t('retry')}`
-      : cancelled
-        ? t('refreshCancelled')
-        : '';
-    // The tooltip and accessible name describe the action, never its last error.
     const label = t('refreshMap');
     const disabled =
       !state.map ||
       state.busy ||
+      state.moving ||
+      Boolean(state.dataRequests.size) ||
+      Date.now() < state.settleUntil ||
       Boolean(activeRequest) ||
       clearingRoute ||
       Boolean(routeBridge()?.routing.locked);
-    const signature = JSON.stringify([label, state.busy, disabled, problem]);
+    const signature = JSON.stringify([label, state.busy, disabled]);
     if (state.signature === signature) return;
     state.signature = signature;
-    state.button.setAttribute('aria-label', label);
-    state.button.setAttribute('aria-disabled', String(disabled));
-    state.button.setAttribute('aria-busy', String(state.busy));
+    state.button.setAttribute('data-disabled', String(disabled));
+    state.button.setAttribute('data-busy', String(state.busy));
     const icon = document.createElement(state.busy ? 'span' : 'i');
     icon.className = state.busy ? 'wz-spinner' : 'w-icon w-icon-refresh';
-    icon.setAttribute('aria-hidden', 'true');
     state.button.replaceChildren(icon);
-    state.status.textContent = state.busy ? '' : problem;
     renderMapTooltips(state);
   }
 
@@ -1599,22 +1874,47 @@
       const host = document.createElement('div');
       host.id = `${MAP_REFRESH_ID}-host`;
       host.className = 'wz-map-control-container';
-      const value = document.createElement('output');
+      const value = document.createElement('span');
       value.id = ZOOM_VALUE_ID;
       // Let OpenLayers consume gestures here just like its native +/- controls.
       value.className = 'olButton';
-      // Available on demand to assistive technology without announcing every gesture.
-      value.setAttribute('aria-live', 'off');
       const tooltipHost = document.createElement('div');
       const button = document.createElement('button');
       button.id = MAP_REFRESH_ID;
       button.type = 'button';
       button.className = 'wz-control-button';
-      const status = document.createElement('span');
-      status.id = `${MAP_REFRESH_ID}-status`;
-      status.setAttribute('role', 'status');
       tooltipHost.append(button);
-      host.append(tooltipHost, status);
+      const autoTooltipHost = document.createElement('div');
+      const autoButton = document.createElement('button');
+      autoButton.id = AUTO_REFRESH_ID;
+      autoButton.type = 'button';
+      autoButton.className = button.className;
+      // One outer refresh arrow doubles as the clock face, keeping the 24px icon clear.
+      const svgElement = (tag, attributes) => {
+        const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+        return element;
+      };
+      const svg = svgElement('svg', {
+        viewBox: '0 0 24 24',
+        width: '24',
+        height: '24',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '2',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'aria-hidden': 'true',
+      });
+      const autoSlash = svgElement('path', { d: 'M3 3l18 18' });
+      svg.append(
+        svgElement('path', { d: 'M21 12a9 9 0 1 1-9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5' }),
+        svgElement('path', { d: 'M12 7v5l4 2' }),
+        autoSlash
+      );
+      autoButton.append(svg);
+      autoTooltipHost.append(autoButton);
+      host.append(autoTooltipHost, tooltipHost);
       const valueText = document.createElement('span');
       value.append(valueText);
       const state = {
@@ -1627,7 +1927,6 @@
         host,
         value,
         button,
-        status,
         tooltipHost,
         valueText,
         runtime: null,
@@ -1639,9 +1938,46 @@
         sequence: 0,
         run: null,
         parts: {},
+        autoButton,
+        autoSlash,
+        autoTooltipHost,
+        autoTimer: null,
+        autoRoot: null,
+        dataRequests: new Map(),
+        due: { data: Date.now() + AUTO_REFRESH_MS, route: Date.now() + AUTO_REFRESH_MS },
+        moving: false,
+        viewportSequence: 0,
+        settleUntil: 0,
       };
       mapControl = state;
+      state.onRecenter = () => {
+        state.locationRequested = true;
+        state.locationPending = false;
+      };
+      recenter.addEventListener('click', state.onRecenter, true);
       button.addEventListener('click', () => refreshMap(state));
+      autoButton.addEventListener('click', () => {
+        autoRefreshEnabled = !autoRefreshEnabled;
+        try {
+          localStorage.setItem(AUTO_REFRESH_KEY, String(autoRefreshEnabled));
+        } catch {
+          /* Keep the session preference. */
+        }
+        if (autoRefreshEnabled) {
+          state.due.data = Date.now() + AUTO_REFRESH_MS;
+          state.due.route = Date.now() + AUTO_REFRESH_MS;
+        }
+        renderAutoRefresh(state);
+        scheduleAutoRefresh(state);
+      });
+      state.attachAutoButton = (wrapper) => {
+        if (!wrapper) return;
+        wrapper.append(autoButton);
+        if (state.restoreAutoFocus) {
+          state.restoreAutoFocus = false;
+          autoButton.focus({ preventScroll: true });
+        }
+      };
       state.attachButton = (wrapper) => {
         if (!wrapper) return;
         wrapper.append(button);
@@ -1655,47 +1991,89 @@
       };
       state.adjustPosition = () =>
         state.desktopControls?.style.setProperty(
-          '--wlmrt-zoom-extra-height',
+          '--wlmt-zoom-extra-height',
           `${Math.ceil(value.getBoundingClientRect().height) || 15}px`
         );
       if (typeof ResizeObserver === 'function') {
         state.resizeObserver = new ResizeObserver(state.adjustPosition);
         state.resizeObserver.observe(value);
       }
-      state.updateZoom = () => updateMapZoom(state);
-      const hover = (enter) =>
-        button.dispatchEvent(
+      state.updateZoom = () => {
+        updateMapZoom(state);
+        scheduleAutoRefresh(state);
+      };
+      state.onMoveStart = () => {
+        state.moving = true;
+        ++state.viewportSequence;
+        stopAutoRefresh(state);
+        renderMapRefresh(state);
+      };
+      state.onMoveEnd = () => {
+        state.moving = false;
+        // Waze's GeoRSS handler is debounced by 500 ms.
+        state.settleUntil = Date.now() + 750;
+        renderMapRefresh(state);
+        clearTimeout(state.moveTimer);
+        state.moveTimer = setTimeout(() => {
+          state.moveTimer = null;
+          if (mapControl !== state || !state.map) return;
+          renderMapRefresh(state);
+          scheduleAutoRefresh(state);
+        }, 750);
+        scheduleAutoRefresh(state);
+      };
+      const hover = (enter, target = button) =>
+        target.dispatchEvent(
           new MouseEvent(enter ? 'mouseover' : 'mouseout', {
             bubbles: true,
             relatedTarget: enter ? null : document.body,
           })
         );
-      host.addEventListener('focusin', () => hover(true));
-      host.addEventListener('focusout', () => hover(false));
+      host.addEventListener('focusin', (event) => hover(true, event.target));
+      host.addEventListener('focusout', (event) => hover(false, event.target));
       host.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape') hover(false);
+        if (event.key === 'Escape') hover(false, event.target);
       });
       state.updateZoom();
       renderMapRefresh(state);
+      renderAutoRefresh(state);
     }
     const state = mapControl;
     // Reuse the roots/listeners when Waze replaces only its location control.
+    if (state.recenter !== recenter) {
+      state.recenter.removeEventListener('click', state.onRecenter, true);
+      recenter.addEventListener('click', state.onRecenter, true);
+    }
     state.recenter = recenter;
+    if (state.locationRequested) {
+      if (recenter.classList.contains('is-pending') || recenter.querySelector('.wz-spinner')) {
+        state.locationPending = true;
+      } else if (
+        recenter.classList.contains('is-error') ||
+        recenter.classList.contains('is-unavailable') ||
+        recenter.querySelector('.w-icon-recenter-off')
+      ) {
+        state.locationRequested = false;
+      } else if (state.locationPending && recenter.classList.contains('is-updated')) {
+        state.locationRequested = false;
+        state.ol?.setCenter(null, 16);
+      }
+    }
     const desktop = recenter.closest('.wz-desktop-controls');
     if (state.desktopControls !== desktop) {
-      state.desktopControls?.removeAttribute('data-wlmrt-map-controls');
-      state.desktopControls?.style.removeProperty('--wlmrt-controls-bottom');
-      state.desktopControls?.style.removeProperty('--wlmrt-zoom-extra-height');
+      state.desktopControls?.removeAttribute('data-wlmt-map-controls');
+      state.desktopControls?.style.removeProperty('--wlmt-controls-bottom');
+      state.desktopControls?.style.removeProperty('--wlmt-zoom-extra-height');
       state.desktopControls = desktop;
       if (desktop) {
         const bottom =
-          desktop.style.getPropertyValue('--wlmrt-controls-bottom') ||
+          desktop.style.getPropertyValue('--wlmt-controls-bottom') ||
           getComputedStyle(desktop).bottom;
         desktop.style.setProperty(
-          '--wlmrt-controls-bottom',
+          '--wlmt-controls-bottom',
           bottom && bottom !== 'auto' ? bottom : '130px'
         );
-        desktop.setAttribute('data-wlmrt-map-controls', '');
+        desktop.setAttribute('data-wlmt-map-controls', '');
       }
     }
     // Waze nests the location button's container inside another control container.
@@ -1768,6 +2146,8 @@
         if (state.finish) state.tileFailed = true;
       };
       ol.events.register('zoomend', state, state.updateZoom);
+      ol.events.register('movestart', state, state.onMoveStart);
+      ol.events.register('moveend', state, state.onMoveEnd);
       layer.events.register('loadend', state, state.onTilesLoaded);
       layer.events.register('tileerror', state, state.onTileError);
     }
@@ -1775,8 +2155,10 @@
       const runtime = nativeTooltipRuntime();
       if (runtime) {
         state.restoreButtonFocus = document.activeElement === state.button;
+        state.restoreAutoFocus = document.activeElement === state.autoButton;
         state.runtime = runtime;
         state.root = runtime.createRoot(state.tooltipHost);
+        state.autoRoot = runtime.createRoot(state.autoTooltipHost);
         state.valueRoot = runtime.createRoot(state.value);
         renderMapTooltips(state);
       }
@@ -1785,6 +2167,7 @@
     else cancelMapControlRetry();
     state.updateZoom();
     renderMapRefresh(state);
+    renderAutoRefresh(state);
   }
 
   function unmountVehicles() {
@@ -1813,26 +2196,24 @@
     }
     const { host, button } = clearControl;
     if (host.parentElement !== title) title.append(host);
-    button.setAttribute('aria-label', t('clearRoute'));
-    button.setAttribute('aria-disabled', String(clearingRoute));
-    button.setAttribute('aria-busy', String(clearingRoute));
+    button.setAttribute('data-disabled', String(clearingRoute));
+    button.setAttribute('data-busy', String(clearingRoute));
   }
 
   function mountVehicles(title) {
     if (!vehicleControl) {
       const row = document.createElement('div');
       row.id = ID;
-      row.setAttribute('role', 'group');
       row.addEventListener('mouseover', (event) => {
         const button = event.target.closest('wz-button[data-vehicle]');
         const shadow = button?.shadowRoot;
-        if (!shadow || shadow.querySelector('[data-wlmrt-selected-hover]')) return;
+        if (!shadow || shadow.querySelector('[data-wlmt-selected-hover]')) return;
         // Waze does not expose the hover layer as a CSS part or custom property.
         // Scope this override to our own buttons and retain keyboard/press feedback.
         const style = document.createElement('style');
-        style.setAttribute('data-wlmrt-selected-hover', '');
+        style.setAttribute('data-wlmt-selected-hover', '');
         style.textContent = `
-          :host([aria-pressed="true"]) .wz-button.primary:hover:not(:focus-visible):not(:active) .color-layer {
+          :host([data-selected="true"]) .wz-button.primary:hover:not(:focus-visible):not(:active) .color-layer {
             background-color: transparent;
           }
         `;
@@ -1857,7 +2238,6 @@
     }
     const { row } = vehicleControl;
     if (title.nextElementSibling !== row) title.after(row);
-    row.setAttribute('aria-label', t('vehicleType'));
     const selected = selectedType();
     const runtime = nativeTooltipRuntime();
     const actions = vehicles.map((vehicle) => ({
@@ -1865,7 +2245,7 @@
       icon: vehicle.icon,
       props: {
         'data-vehicle': vehicle.type,
-        'aria-pressed': String(vehicle.type === selected),
+        'data-selected': String(vehicle.type === selected),
         disabled: vehicle.type === selected,
         color: vehicle.type === selected ? 'primary' : 'clear-icon',
       },
@@ -1897,12 +2277,10 @@
                 type: 'button',
                 size: 'sm',
                 ...action.props,
-                'aria-label': action.label,
                 onClick: action.onClick,
               },
               React.createElement('i', {
                 className: `w-icon w-icon-${action.icon}`,
-                'aria-hidden': 'true',
               })
             )
           )
@@ -1917,7 +2295,6 @@
             type: 'button',
             size: 'sm',
             ...action.props,
-            'aria-label': action.label,
             title: action.label,
           })) {
             if (typeof value === 'boolean') button.toggleAttribute(name, value);
@@ -1925,7 +2302,6 @@
           }
           const icon = document.createElement('i');
           icon.className = `w-icon w-icon-${action.icon}`;
-          icon.setAttribute('aria-hidden', 'true');
           button.append(icon);
           button.addEventListener('click', action.onClick);
           return button;
@@ -1985,7 +2361,7 @@
     });
   }
 
-  const ownedUI = `#${ID}, #${AVOID_ID}, #${REFRESH_ID}-host, #${CLEAR_ID}-host, #${MAP_REFRESH_ID}-host, #${ZOOM_VALUE_ID}, #${STYLE_ID}, .wlmrt-avoid-menu, .wlmrt-route-badges, .wlmrt-average-speed`;
+  const ownedUI = `#${ID}, #${AVOID_ID}, #${REFRESH_ID}-host, #${CLEAR_ID}-host, #${MAP_REFRESH_ID}-host, #${ZOOM_VALUE_ID}, #${STYLE_ID}, .wlmt-avoid-menu, .wlmt-route-badges, .wlmt-average-speed`;
   const wazeUI =
     '.wm-cards, .wm-routing, .wm-routing__title, #search-suggestions, .wm-routes__header, .wm-routes-item-desktop, #i18n-strings, .wz-map-control-container, .wz-custom-controls-wrapper, .wz-map-ol-zoom-control';
   function affectsRouting(record) {
@@ -2022,12 +2398,17 @@
     mapControlPageActive = true;
     cancelMapControlRetry();
     scheduleMount();
+    if (mapControl) scheduleAutoRefresh(mapControl);
   };
+  document.addEventListener('visibilitychange', () => {
+    if (mapControl) scheduleAutoRefresh(mapControl);
+  });
   window.addEventListener('popstate', navigationMount);
   window.addEventListener('pageshow', navigationMount);
   window.addEventListener('pagehide', () => {
     mapControlPageActive = false;
     cancelMapControlRetry();
+    if (mapControl) stopAutoRefresh(mapControl);
   });
   customElements.whenDefined('wz-checkbox').then(() => scheduleMount());
   scheduleMount();

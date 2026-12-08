@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
-const source = fs.readFileSync(path.join(__dirname, '..', 'waze-live-map-route-toolkit.user.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'waze-live-map-toolkit.user.js'), 'utf8');
 const dom = new JSDOM('<html lang="vi"><head></head><body><div class="wm-routing__title"></div></body></html>', {
   url: 'https://www.waze.com/live-map', runScripts: 'outside-only', pretendToBeVisual: true,
 });
@@ -28,39 +28,39 @@ const cards = routes.map(route => {
 });
 window.eval(source);
 flushFrame();
-const chips = card => [...card.querySelectorAll('.wlmrt-route-badges li')].map(node => node.textContent);
+const chips = card => [...card.querySelectorAll('.wlmt-route-badges li')].map(node => node.textContent);
 assert.equal(chips(cards[0])[0], `Thu phí: ${new Intl.NumberFormat('vi', { style: 'currency', currency: 'VND', currencyDisplay: 'symbol' }).format(47000)}`);
 assert.equal(chips(cards[0])[1], 'Kẹt xe vừa ×1');
 assert.match(chips(cards[1])[0], /61/);
 assert.deepEqual(chips(cards[2]), []);
-assert.ok(cards[0].querySelector('.wm-routes-item-desktop__footer').nextElementSibling.matches('ul.wm-routing-badges.wlmrt-route-badges'));
-assert.equal(window.getComputedStyle(cards[0].querySelector('.wlmrt-route-badges')).flexWrap, 'wrap');
+assert.ok(cards[0].querySelector('.wm-routes-item-desktop__footer').nextElementSibling.matches('ul.wm-routing-badges.wlmt-route-badges'));
+assert.equal(window.getComputedStyle(cards[0].querySelector('.wlmt-route-badges')).flexWrap, 'wrap');
 const refresh = () => { window.dispatchEvent(new window.Event('pageshow')); flushFrame(); };
 routes[2].meters = 100000;
 routes[2].seconds = 7200;
 refresh();
 const footer = cards[2].querySelector('.wm-routes-item-desktop__footer');
-assert.equal(footer.querySelector('.wlmrt-average-speed').textContent, 'Tốc độ trung bình: 50 km/h');
-assert.equal(window.getComputedStyle(footer.querySelector('.wlmrt-average-speed')).display, 'block');
-assert.equal(cards[2].querySelector('.wlmrt-route-badges'), null, 'speed also renders on routes without chips');
+assert.equal(footer.querySelector('.wlmt-average-speed').textContent, 'Tốc độ trung bình: 50 km/h');
+assert.equal(window.getComputedStyle(footer.querySelector('.wlmt-average-speed')).display, 'block');
+assert.equal(cards[2].querySelector('.wlmt-route-badges'), null, 'speed also renders on routes without chips');
 routes[2].isImperial = true; refresh();
-assert.equal(footer.querySelector('.wlmrt-average-speed').textContent, 'Tốc độ trung bình: 31,1 mph');
+assert.equal(footer.querySelector('.wlmt-average-speed').textContent, 'Tốc độ trung bình: 31,1 mph');
 refresh();
-assert.equal(footer.querySelectorAll('.wlmrt-average-speed').length, 1);
+assert.equal(footer.querySelectorAll('.wlmt-average-speed').length, 1);
 footer.textContent = '62.1 MI'; refresh();
 assert.equal(footer.firstChild.textContent, '62.1 MI');
-assert.equal(footer.querySelector('.wlmrt-average-speed').textContent, 'Tốc độ trung bình: 31,1 mph');
+assert.equal(footer.querySelector('.wlmt-average-speed').textContent, 'Tốc độ trung bình: 31,1 mph');
 routes[2].seconds = 0; refresh();
 assert.equal(footer.textContent, '62.1 MI');
 routes[2].seconds = 7200;
 routes[2].meters = 0; refresh();
 assert.match(footer.textContent, /0 mph/);
 routes[2].meters = NaN; refresh();
-assert.equal(footer.querySelector('.wlmrt-average-speed'), null);
+assert.equal(footer.querySelector('.wlmt-average-speed'), null);
 routes[2].routeAttr = ['FERRY', 'UNPAVED', 'FERRY', 'ETA_FROM_ML']; refresh();
 assert.deepEqual(chips(cards[2]), ['Phà', 'Đường chưa trải nhựa']);
 assert.equal(cards[2].querySelector('.w-icon-avoid-ferries'), null, 'a ferry route must not use an avoid-ferries icon');
-assert.equal(cards[2].querySelector('.wlmrt-route-badges li').querySelector('.w-icon'), null);
+assert.equal(cards[2].querySelector('.wlmt-route-badges li').querySelector('.w-icon'), null);
 routes[2].routeAttr = new window.Set(['UNPAVED']); refresh();
 assert.deepEqual(chips(cards[2]), ['Đường chưa trải nhựa']);
 routes[2].routeAttr = []; refresh();
@@ -71,22 +71,22 @@ refresh();
 assert.deepEqual(chips(cards[0]).slice(1), [
   'Kẹt xe vừa ×1', 'Kẹt xe nặng ×2', 'Kẹt xe nghiêm trọng ×1', 'Kẹt xe ×7',
 ]);
-const trafficChips = [...cards[0].querySelectorAll('.wlmrt-traffic')];
+const trafficChips = [...cards[0].querySelectorAll('.wlmt-traffic')];
 assert.deepEqual(trafficChips.map(chip => chip.classList[2]), [
-  'wlmrt-traffic--moderate', 'wlmrt-traffic--heavy', 'wlmrt-traffic--bumperToBumper', 'wlmrt-traffic--unknown',
+  'wlmt-traffic--moderate', 'wlmt-traffic--heavy', 'wlmt-traffic--bumperToBumper', 'wlmt-traffic--unknown',
 ]);
-assert.deepEqual(trafficChips.map(chip => window.getComputedStyle(chip).getPropertyValue('--wlmrt-traffic-color').trim()),
+assert.deepEqual(trafficChips.map(chip => window.getComputedStyle(chip).getPropertyValue('--wlmt-traffic-color').trim()),
   ['#ffa600', '#ff5252', '#ff5252', '#ffc400']);
-assert.ok(trafficChips.every(chip => chip.querySelector('.wlmrt-traffic-dot[aria-hidden="true"]')));
+assert.ok(trafficChips.every(chip => chip.querySelector('.wlmt-traffic-dot')));
 assert.equal(cards[0].querySelectorAll('.is-jam, .is-toll').length, 0);
-const unchangedList = cards[0].querySelector('.wlmrt-route-badges');
+const unchangedList = cards[0].querySelector('.wlmt-route-badges');
 refresh();
-assert.equal(cards[0].querySelector('.wlmrt-route-badges'), unchangedList);
+assert.equal(cards[0].querySelector('.wlmt-route-badges'), unchangedList);
 routes[0].jams = [{ id: 1, severity: 0 }]; refresh();
 assert.equal(chips(cards[0])[1], 'Kẹt xe vừa ×1', 'severity zero must display moderate traffic');
 routes[0].jams = originalJams;
 refresh();
-assert.equal(cards[0].querySelectorAll('.wlmrt-route-badges').length, 1);
+assert.equal(cards[0].querySelectorAll('.wlmt-route-badges').length, 1);
 document.documentElement.lang = 'en-US';
 const translations = document.createElement('script');
 translations.id = 'i18n-strings';
@@ -154,8 +154,8 @@ routes[0].tollPriceInfo.tollPrice = 47000;
 routes[0].jams = [0, 1, 2, 3, 4, 5, 99].map((severity, id) => ({ id, severity }));
 refresh();
 assert.match(chips(cards[0])[0], /^Thu phí: /);
-assert.equal(cards[0].querySelector('.wlmrt-route-badges li .w-icon'), null);
-assert.equal(cards[0].querySelector('.wlmrt-route-badges li').hasAttribute('title'), false);
+assert.equal(cards[0].querySelector('.wlmt-route-badges li .w-icon'), null);
+assert.equal(cards[0].querySelector('.wlmt-route-badges li').hasAttribute('title'), false);
 routes[2].routeAttr = new window.Set(['FERRY', 'UNPAVED']); refresh();
 assert.deepEqual(chips(cards[2]), ['Phà', 'Đường chưa trải nhựa'], 'attribute chips reuse short Avoid labels instead of Waze route sentences');
 assert.deepEqual(chips(cards[0]).slice(1), [
@@ -170,6 +170,6 @@ assert.equal(chips(cards[0])[1], 'Moderate traffic ×1', 'blank translation uses
 assert.equal(chips(cards[0])[2], 'Heavy traffic ×1', 'missing translation uses fallback');
 assert.equal(chips(cards[0])[3], 'Trafic bloqué ×1', 'bumper-to-bumper uses the Waze translation');
 assert.equal(chips(cards[0])[4], 'Traffic ×4', 'unverified severities remain generic');
-assert.equal(cards[0].querySelectorAll('.wlmrt-traffic--closed').length, 0);
+assert.equal(cards[0].querySelectorAll('.wlmt-traffic--closed').length, 0);
 setTimeout(() => window.close(), 50);
 console.log('PASS: per-route tolls, locale, zero/missing prices, jams, placement, wrapping, remount and committed fibers.');

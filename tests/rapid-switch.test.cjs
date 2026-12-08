@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync(require('node:path').join(__dirname, '..', 'waze-live-map-route-toolkit.user.js'), 'utf8');
+const source = fs.readFileSync(require('node:path').join(__dirname, '..', 'waze-live-map-toolkit.user.js'), 'utf8');
 
 function setup(initialURL, translations) {
   const timers = [];
@@ -260,7 +260,7 @@ function setup(initialURL, translations) {
   await refresh.api.selectVehicle('PRIVATE');
   assert.equal(refresh.requests.length, 1, 'ordinary selection still skips unchanged routes');
   const vehicleMount = source.slice(source.indexOf('  function mountVehicles('), source.indexOf('  // Waze mounts and replaces'));
-  assert.ok(!/button\.disabled|aria-busy|cursor:\s*wait|let busy/.test(vehicleMount));
-  assert.match(source, /@version\s+1\.3\.0\s/);
-  console.log('PASS: avoid options, preserved unknown flags, translation priority/fallback, rapid switches, cancellations, stale polls, retries, URL preservation, enabled vehicle buttons, refresh, slow success, native errors, navigation, version 1.3.0.');
+  assert.ok(!/button\.disabled|data-busy|cursor:\s*wait|let busy/.test(vehicleMount));
+  assert.match(source, /@version\s+1\.4\.0\s/);
+  console.log('PASS: avoid options, preserved unknown flags, translation priority/fallback, rapid switches, cancellations, stale polls, retries, URL preservation, enabled vehicle buttons, refresh, slow success, native errors, navigation, version 1.4.0.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

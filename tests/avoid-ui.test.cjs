@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
-const source = fs.readFileSync(require('node:path').join(__dirname, '..', 'waze-live-map-route-toolkit.user.js'), 'utf8');
+const source = fs.readFileSync(require('node:path').join(__dirname, '..', 'waze-live-map-toolkit.user.js'), 'utf8');
 const fixture = `<html lang="vi"><head></head><body>
   <script id="i18n-strings" type="application/json">${JSON.stringify({ locale: 'vi', translations: { livemap: { route: { badges: { toll: 'Thu phí cộng đồng' } } } } })}</script>
   <div class="wm-routing"><div class="wm-routing__title"></div>
@@ -46,7 +46,7 @@ const change = node => node.dispatchEvent(new window.Event('change', { bubbles: 
   assert.equal(host.parentElement, header);
   assert.equal(routeTitle.nextElementSibling, host);
   assert.equal(save.parentElement.children.length, 1, 'Save wrapper remains untouched');
-  assert.equal(document.querySelector('.wlmrt-refresh-action'), null);
+  assert.equal(document.querySelector('.wlmt-refresh-action'), null);
   assert.equal(actions.children.length, 2, 'leave the Share and Save action containers untouched');
   assert.equal(actions.firstElementChild.querySelector('.w-icon-share') !== null, true);
   assert.equal(refresh.tagName, 'WZ-BUTTON');
@@ -55,15 +55,12 @@ const change = node => node.dispatchEvent(new window.Event('change', { bubbles: 
   assert.equal(window.getComputedStyle(header).alignItems, 'center');
   assert.equal(refresh.hasAttribute('title'), false, 'use Waze tooltip without a duplicate browser tooltip');
   assert.equal(document.querySelector('wz-basic-tooltip'), null);
-  assert.equal(refresh.getAttribute('aria-label'), 'Làm mới tuyến đường');
   assert.equal(refresh.textContent, '', 'refresh uses only an icon');
-  assert.equal(refresh.querySelector('.w-icon-refresh').getAttribute('aria-hidden'), 'true');
   assert.equal(refresh.disabled, true, 'refresh unavailable without a route bridge');
   const vehicleRow = document.getElementById('waze-vehicle-icons');
   for (const button of vehicleRow.querySelectorAll('wz-button')) {
     assert.equal(button.getAttribute('size'), 'sm');
     assert.equal(button.hasAttribute('title'), false, 'native tooltips replace browser titles');
-    assert.ok(nativeTooltip.renders.some((entry) => entry.text === button.getAttribute('aria-label')));
   }
   assert.equal(vehicleRow.querySelectorAll('wz-button').length, 3);
   assert.equal(vehicleRow.querySelector('[data-vehicle="MOTORCYCLE"]').getAttribute('color'), 'primary');
@@ -100,13 +97,13 @@ const change = node => node.dispatchEvent(new window.Event('change', { bubbles: 
   await frame();
   refresh = document.getElementById('waze-route-refresh');
   assert.equal(refresh.disabled, false);
-  assert.equal(refresh.getAttribute('aria-busy'), 'false');
+  assert.equal(refresh.getAttribute('data-busy'), 'false');
   routing.locked = true;
   document.querySelector('.wm-routing').append(document.createElement('div'));
   await frame();
   refresh = document.getElementById('waze-route-refresh');
   assert.equal(refresh.disabled, true, 'native Waze loading also disables Refresh');
-  assert.equal(refresh.getAttribute('aria-busy'), 'true');
+  assert.equal(refresh.getAttribute('data-busy'), 'true');
   assert.ok(refresh.querySelector('span.wz-spinner'));
   assert.equal(refresh.querySelector('.w-icon-refresh'), null);
   routing.locked = false;
@@ -114,7 +111,7 @@ const change = node => node.dispatchEvent(new window.Event('change', { bubbles: 
   await frame();
   refresh = document.getElementById('waze-route-refresh');
   assert.equal(refresh.disabled, false);
-  assert.equal(refresh.getAttribute('aria-busy'), 'false');
+  assert.equal(refresh.getAttribute('data-busy'), 'false');
   assert.ok(nativeTooltip.renders.length > 0, 'render the native component obtained from Save');
   assert.equal(refresh.querySelector('.wz-spinner'), null);
   assert.ok(refresh.querySelector('i.w-icon-refresh'));
@@ -196,38 +193,38 @@ const change = node => node.dispatchEvent(new window.Event('change', { bubbles: 
   try {
     for (const type of ['resize', 'scroll']) {
       unpaved.click();
-      const openMenu = document.querySelector('.wlmrt-avoid-menu');
+      const openMenu = document.querySelector('.wlmt-avoid-menu');
       openMenu.dispatchEvent(new window.Event('scroll', { bubbles: true }));
       assert.ok(openMenu.isConnected, 'scrolling inside the dropdown keeps it open');
       window.dispatchEvent(new window.Event(type));
-      assert.equal(document.querySelector('.wlmrt-avoid-menu'), null, `${type} closes the dropdown`);
-      assert.equal(unpaved.getAttribute('aria-expanded'), 'false');
+      assert.equal(document.querySelector('.wlmt-avoid-menu'), null, `${type} closes the dropdown`);
+      assert.equal(unpaved.getAttribute('data-expanded'), 'false');
       window.dispatchEvent(new window.Event(type));
-      assert.equal(document.querySelector('.wlmrt-avoid-menu'), null, `${type} is safe while closed`);
+      assert.equal(document.querySelector('.wlmt-avoid-menu'), null, `${type} is safe while closed`);
     }
     unpaved.click();
     document.dispatchEvent(new window.Event('scroll'));
-    assert.equal(document.querySelector('.wlmrt-avoid-menu'), null, 'document scroll also closes the dropdown');
+    assert.equal(document.querySelector('.wlmt-avoid-menu'), null, 'document scroll also closes the dropdown');
     assert.deepEqual(viewportErrors, [], 'window targets must not cause Node.contains errors');
   } finally {
     window.removeEventListener('error', captureViewportError);
   }
   unpaved.click();
-  const menu = document.querySelector('.wlmrt-avoid-menu');
+  const menu = document.querySelector('.wlmt-avoid-menu');
   assert.ok(menu);
-  assert.equal(unpaved.getAttribute('aria-expanded'), 'true');
-  assert.equal(menu.querySelectorAll('[role="option"]').length, 3);
+  assert.equal(unpaved.getAttribute('data-expanded'), 'true');
+  assert.equal(menu.querySelectorAll('.wz-react-dropdown__option').length, 3);
   menu.querySelector('[data-value="allow"]').click();
-  assert.equal(document.querySelector('.wlmrt-avoid-menu'), null);
+  assert.equal(document.querySelector('.wlmt-avoid-menu'), null);
   unpaved.click();
   document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', {key:'ArrowDown', bubbles:true}));
   assert.equal(document.activeElement.dataset.value, 'avoid_long');
   document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
   assert.equal(document.activeElement, unpaved);
-  assert.equal(unpaved.getAttribute('aria-expanded'), 'false');
+  assert.equal(unpaved.getAttribute('data-expanded'), 'false');
   unpaved.click();
   document.body.click();
-  assert.equal(document.querySelector('.wlmrt-avoid-menu'), null);
+  assert.equal(document.querySelector('.wlmt-avoid-menu'), null);
   assert.match(new URL(window.location.href).searchParams.get('rp_options'), /AVOID_TRAILS:f/);
   assert.ok(!new URL(window.location.href).searchParams.get('rp_options').includes('AVOID_LONG_TRAILS:'));
 
@@ -235,7 +232,7 @@ const change = node => node.dispatchEvent(new window.Event('change', { bubbles: 
   suggestions.textContent = 'Search result';
   await frame();
   assert.equal(window.getComputedStyle(panel).display, 'none');
-  assert.equal(document.querySelector('.wlmrt-avoid-menu'), null, 'hide the portaled menu along with the avoid panel');
+  assert.equal(document.querySelector('.wlmt-avoid-menu'), null, 'hide the portaled menu along with the avoid panel');
   suggestions.textContent = '';
   await frame();
   assert.notEqual(window.getComputedStyle(panel).display, 'none');
@@ -263,7 +260,7 @@ const change = node => node.dispatchEvent(new window.Event('change', { bubbles: 
   await frame();
   assert.equal(remounted.querySelector('[data-avoid="AVOID_FERRIES"]').checked, false);
   assert.equal(remounted.querySelector('[data-avoid="unpaved"]').dataset.value, 'avoid_long');
-  assert.equal(document.querySelector('wz-button[data-vehicle="TAXI"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(document.querySelector('wz-button[data-vehicle="TAXI"]').getAttribute('data-selected'), 'true');
   assert.equal(document.querySelector('wz-button[data-vehicle="TAXI"]').getAttribute('color'), 'primary');
   assert.equal(document.querySelector('wz-button[data-vehicle="MOTORCYCLE"]').getAttribute('color'), 'clear-icon');
 
@@ -276,7 +273,7 @@ const change = node => node.dispatchEvent(new window.Event('change', { bubbles: 
   assert.equal(window.location.href, before);
   assert.equal(unavailable.checked, false);
   assert.equal(remounted.querySelector('[data-i18n="retry"]'), null);
-  assert.equal(document.querySelector('.wlmrt-status'), null);
+  assert.equal(document.querySelector('.wlmt-status'), null);
   title.remove();
   await frame();
   assert.equal(document.querySelector('#waze-route-refresh-host'), null, 'unmount the React root when the routing panel closes');

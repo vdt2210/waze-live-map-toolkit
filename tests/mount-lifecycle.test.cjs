@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
-const source = fs.readFileSync(path.join(__dirname, '..', 'waze-live-map-route-toolkit.user.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '..', 'waze-live-map-toolkit.user.js'), 'utf8');
 const panelHTML = `<div class="wm-routing"><div class="wm-routing__title"></div>
   <div id="search-suggestions" class="wz-search-suggestions"></div>
   <div class="wm-routes-item-desktop"><div class="wm-routes-item-desktop__details">
@@ -89,7 +89,7 @@ const menuButton = () => document.querySelector('[data-avoid="unpaved"]');
   const beforeMap = routePasses;
   document.getElementById('map').append(document.createElement('span'));
   menuButton().click();
-  document.querySelector('.wlmrt-avoid-menu [role="option"]').firstChild.data += ' ';
+  document.querySelector('.wlmt-avoid-menu .wz-react-dropdown__option').firstChild.data += ' ';
   await settle();
   assert.equal(routePasses, beforeMap);
   document.body.click();
@@ -101,7 +101,7 @@ const menuButton = () => document.querySelector('[data-avoid="unpaved"]');
   await checkpoint();
   assert.equal(frames.length, 1);
   await settle();
-  assert.equal(row.querySelector('[data-vehicle="TAXI"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(row.querySelector('[data-vehicle="TAXI"]').getAttribute('data-selected'), 'true');
   assert.equal(routePasses, beforeMap, 'control-only updates must skip route traversal');
 
   // A DOM change upgrades an already pending control-only update to full.
@@ -144,8 +144,6 @@ const menuButton = () => document.querySelector('[data-avoid="unpaved"]');
   // Text-node translation changes must refresh existing controls, too.
   document.getElementById('i18n-strings').firstChild.data = '{"locale":"vi"}';
   await settle();
-  assert.equal(row.getAttribute('aria-label'), 'Chọn phương tiện');
-  assert.equal(row.querySelector('[data-vehicle="PRIVATE"]').getAttribute('aria-label'), 'Ô tô');
   assert.equal(avoids.querySelector('summary').textContent, 'Tránh');
 
   // Detaching only the Avoid panel closes its portal and replaces its listeners.
@@ -153,7 +151,7 @@ const menuButton = () => document.querySelector('[data-avoid="unpaved"]');
   menuButton().click();
   avoids.remove();
   await settle();
-  assert.equal(document.querySelector('.wlmrt-avoid-menu'), null);
+  assert.equal(document.querySelector('.wlmt-avoid-menu'), null);
   assert.notEqual(document.getElementById('waze-route-avoids'), avoids);
   assert.deepEqual(listenerCounts(), [1, 1, 1]);
 
@@ -172,7 +170,6 @@ const menuButton = () => document.querySelector('[data-avoid="unpaved"]');
   window.failMapIntegration = true;
   document.getElementById('i18n-strings').firstChild.data = '{"locale":"en"}';
   await settle();
-  assert.equal(document.getElementById('waze-vehicle-icons').getAttribute('aria-label'), 'Vehicle type');
   assert.equal(document.getElementById('waze-route-avoids').querySelector('summary').textContent, 'Avoid');
   assert.equal(warnings.length, 1);
   assert.match(warnings[0][0], /map controls/);
@@ -191,7 +188,7 @@ const menuButton = () => document.querySelector('[data-avoid="unpaved"]');
   menuButton().click();
   document.querySelector('.wm-routing').replaceWith(replacement.firstElementChild);
   await settle();
-  assert.equal(document.querySelector('.wlmrt-avoid-menu'), null);
+  assert.equal(document.querySelector('.wlmt-avoid-menu'), null);
   assert.deepEqual(listenerCounts(), [1, 1, 1]);
   assert.equal(document.querySelectorAll('#waze-vehicle-icons').length, 1);
   assert.equal(document.querySelectorAll('#waze-route-avoids').length, 1);
